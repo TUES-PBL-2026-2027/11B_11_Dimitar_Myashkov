@@ -10,6 +10,9 @@ node_modules/
 *.tif
 *.tiff
 graph.bin
+# Output of the importer's route command
+/route.geojson
+/route.gpx
 *.graph
 data/
 

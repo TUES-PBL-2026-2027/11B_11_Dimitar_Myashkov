@@ -8,6 +8,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.function.Predicate;
 
 /** Buckets nodes into a lat/lon grid so the nearest node can be found without scanning all of them. */
 final class SpatialGrid {
@@ -33,7 +34,8 @@ final class SpatialGrid {
         }
     }
 
-    Optional<Node> nearest(double lat, double lon) {
+    /** The closest node that passes {@code accept}, or empty if none does. */
+    Optional<Node> nearest(double lat, double lon, Predicate<Node> accept) {
         if (cells.isEmpty()) {
             return Optional.empty();
         }
@@ -58,6 +60,9 @@ final class SpatialGrid {
                         continue;
                     }
                     for (Node node : cell) {
+                        if (!accept.test(node)) {
+                            continue;
+                        }
                         double d = Geo.haversineM(lat, lon, node.lat(), node.lon());
                         if (d < bestDistance) {
                             bestDistance = d;

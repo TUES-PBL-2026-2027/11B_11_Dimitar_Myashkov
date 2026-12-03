@@ -123,9 +123,25 @@ docs/       idea document, diagrams, API description
 Requirements: JDK 25 or newer. Maven is not needed – the repository includes the Maven wrapper.
 
 ```bash
-# build and run all tests
-./mvnw test
+# build, run all tests and package the importer
+./mvnw package
+
+# download the map data (once; ~220 MB, kept out of git)
+mkdir -p data && cd data
+curl -LO https://download.geofabrik.de/europe/bulgaria-latest.osm.pbf
+curl -LO https://copernicus-dem-30m.s3.amazonaws.com/Copernicus_DSM_COG_10_N42_00_E023_00_DEM/Copernicus_DSM_COG_10_N42_00_E023_00_DEM.tif
+cd ..
+
+# build the Sofia road graph (~25 s)
+java -jar importer/target/veloroute-importer.jar build --osm data/bulgaria-latest.osm.pbf \
+    --dem data/Copernicus_DSM_COG_10_N42_00_E023_00_DEM.tif --out data/graph.bin
+
+# find a route: prints its statistics and writes route.geojson (view it on https://geojson.io)
+java -jar importer/target/veloroute-importer.jar route --graph data/graph.bin \
+    --from 42.6977,23.3219 --to 42.6680,23.3060 --profile city
 ```
+
+Options for `route`: `--profile city|mountain|cargo`, `--strict` (never push the bike on footways), `--gpx route.gpx`.
 
 ### Planned
 
@@ -165,7 +181,8 @@ cd web && npm install && npm run dev
 - [x] 1. **Idea and planning** – document, diagrams, repository
 - [ ] 2. **Routing core and import** ← *now*
   - [x] graph, bike profiles, A\*, route statistics, GPX/GeoJSON, difficulty (`core/`)
-  - [ ] OSM + elevation importer for Sofia, routing from the console
+  - [x] OSM + elevation importer for Sofia, routing from the console
+  - [ ] better elevation data (FABDEM) and real-trip testing
 - [ ] 3. REST API, PostgreSQL schema, Docker Compose
 - [ ] 4. Web client: map, route, stats, elevation profile
 - [ ] 5. Preset routes, difficulty, filters, ratings

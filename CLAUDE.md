@@ -118,7 +118,7 @@ Markers: `[Claude]` Claude does it · `[YOU]` Dimitar must do it (Claude gives i
 - [ ] [YOU] Review and merge the `feature/routing-core` PR
 - [x] [ASK] Libraries for the importer → **osmpbf** (Maven Central) for OSM; **own small GeoTIFF reader** for the DEM (Copernicus tiles are tiled Float32, DEFLATE, floating-point predictor 3), no GeoTools
 - [x] [ASK] How to cut Sofia → **bounding box inside the importer**: lat 42.55–42.80, lon 23.18–23.48 (Sofia + Vitosha foothills); no osmium
-- [ ] [Claude] `importer/` module skeleton with a command-line entry point (module and build ✓; entry point still to do)
+- [x] [Claude] `importer/` module skeleton with a command-line entry point (`ImporterApp`, runnable `importer/target/veloroute-importer.jar`)
 - [x] [Claude] Download `bulgaria-latest.osm.pbf` (Geofabrik) and the Copernicus GLO-30 tile `N42 E023` (AWS open data, no account) into the git-ignored `data/` folder
 - [x] [Claude] OSM tag → `WayType` / `Surface` / `BikeAccess` / `Barrier` mapping, with a unit test per rule of the tag table (`TagMapper`)
 - [x] [Claude] Split ways into edges at junctions; one-way handling (`oneway`, `oneway:bicycle=no`, `cycleway=opposite*`); `leisure=park` areas → `inPark` (closed ways and multipolygon relations); barriers on the edges entering them; fragments under 50 nodes dropped (`GraphBuilder`)
@@ -128,8 +128,8 @@ Markers: `[Claude]` Claude does it · `[YOU]` Dimitar must do it (Claude gives i
 - [ ] [ASK] The 50 m pushing limit: how to model it (per-way length stored on edges, or a different rule)
 - [x] [Claude] Write `graph.bin`; report node/edge count, file size, memory and import time — Sofia: 33 s, 310k nodes, 662k edges, 517 parks, `graph.bin` 32 MB (reload 1.8 s), 110 MB heap, import peak 1.2 GB RSS; test routes 80–630 ms
 - [x] [ASK] Packaging the importer as a runnable jar → **maven-shade plugin**
-- [ ] [Claude] Snap start/end to the nearest node the profile can actually leave (now strict mode can snap to a pushing-only footway and find no route)
-- [ ] [Claude] Console command: `route <lat,lon> <lat,lon> --profile city|mountain|cargo [--strict]` → stats + `route.geojson`
+- [x] [Claude] Snap start/end to the nearest node the profile can actually leave (`core` `Router`; fixed the strict-mode "no route" on the Люлин → Младост trip)
+- [x] [Claude] Console command: `route --from lat,lon --to lat,lon [--profile city|mountain|cargo] [--strict]` → stats + `route.geojson` (+ `--gpx`)
 - [ ] [YOU] Name 5–10 real trips in Sofia you know well, including at least 3 where Google's walking route uses stairs
 - [ ] [YOU] Open each `route.geojson` on geojson.io and judge it; report wrong turns, missing paths and stairs
 - [ ] [Claude] Fix import and tag-mapping problems found; add each case as a regression test
@@ -219,7 +219,19 @@ Use the Maven wrapper from the repo root (no global Maven needed; JDK 25+ requir
 ./mvnw -pl core test                         # only core
 ./mvnw -pl core test -Dtest=PathFinderTest   # one test class
 ./mvnw -pl core,importer test                # importer (needs core built in the same run)
+./mvnw package                               # also builds importer/target/veloroute-importer.jar
 ```
+
+Importer jar (run from the repo root, after downloading the data below):
+
+```bash
+java -jar importer/target/veloroute-importer.jar build --osm data/bulgaria-latest.osm.pbf \
+    --dem data/Copernicus_DSM_COG_10_N42_00_E023_00_DEM.tif --out data/graph.bin      # ~25 s, area defaults to Sofia
+java -jar importer/target/veloroute-importer.jar route --graph data/graph.bin \
+    --from 42.6977,23.3219 --to 42.6680,23.3060 [--profile city|mountain|cargo] [--strict] [--gpx route.gpx]
+```
+
+Exit codes: 0 route found, 1 no route, 2 usage error, 3 I/O failure.
 
 Map data lives in the git-ignored `data/` folder. `CopernicusTileTest` is skipped if the tile is missing. To download:
 

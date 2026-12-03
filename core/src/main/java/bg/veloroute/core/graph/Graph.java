@@ -7,6 +7,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.function.Predicate;
 import java.util.stream.Stream;
 
 /**
@@ -69,7 +70,12 @@ public final class Graph {
 
     /** The node with outgoing edges closest to the given point, or empty if the graph has no edges. */
     public Optional<Node> nearestNode(double lat, double lon) {
-        return grid.nearest(lat, lon);
+        return grid.nearest(lat, lon, node -> true);
+    }
+
+    /** The closest node with outgoing edges that also passes {@code accept}, or empty if there is none. */
+    public Optional<Node> nearestNode(double lat, double lon, Predicate<Node> accept) {
+        return grid.nearest(lat, lon, accept);
     }
 
     /** Collects nodes and edges, then freezes them into a {@link Graph}. */
