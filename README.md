@@ -1,1 +1,178 @@
-# 11B_11_Dimitar_Myashkov
+# VeloRoute
+
+**A web and mobile app for bicycle routes with no stairs and no impassable sections.**
+
+VeloRoute finds a route from A to B in Sofia that uses the paths between apartment blocks, park alleys and bike lanes, but **never** goes over stairs, roads closed to bicycles or reported obstacles. Its core is a custom A* router written in Java, running on a graph built from OpenStreetMap and a digital elevation model.
+
+> School project for РС, ООП, БД and ВОТ · class 11 B, No. 11 · TUES at TU – Sofia · Dimitar Myashkov
+>
+> **Status:** stage 1 – idea and planning. No code yet.
+
+---
+
+## Why
+
+Google Maps has no bicycle mode in Bulgaria, which leaves two bad options:
+
+- **Driving** skips the paths between blocks and through parks, and often sends you along busy boulevards.
+- **Walking** gives the shortest path, but it may include stairs, underpasses with stairs only, high kerbs or sand.
+
+VeloRoute uses every way you can ride on and excludes every way you can't.
+
+## Features
+
+| Feature | Priority |
+|---|---|
+| A→B route without stairs (pick points on the map or search by address) | Must-have |
+| Bike profiles: city, mountain, cargo / trailer; "allow short pushing" option (up to 50 m) | Must-have |
+| Route stats and elevation profile: distance, ascent/descent, max grade, time, % on bike infrastructure | Must-have |
+| Preset routes with automatically calculated difficulty (easy / medium / hard) and filters | Must-have |
+| Accounts and saved routes | Important |
+| Ratings (1–5 stars) and comments on preset routes | Important |
+| Obstacle reports (with optional photo) and confirmations by other users | Important |
+| GPX export | Important |
+| Moderator panel | Important |
+| GPS navigation in the mobile app, with rerouting when you leave the route | Nice-to-have |
+
+## How it works
+
+1. The **importer** reads the OpenStreetMap extract (`.osm.pbf`) and the elevation data (Copernicus DEM GLO-30) and builds a graph. Nodes are junctions and points along ways; edges are the segments between them, with length, way type, surface, bicycle access and grade. The graph is saved to a file (`graph.bin`).
+2. The **server** loads the graph into memory at startup.
+3. Each request is answered with **A\***. Every bike profile decides which edges are passable and what they cost:
+
+```
+cost(edge) = length × k_surface × k_infrastructure × k_grade
+```
+
+| OSM tag | Treatment |
+|---|---|
+| `highway=steps` | Forbidden |
+| `bicycle=no`, `access=private`, `highway=motorway/trunk` | Forbidden |
+| `highway=cycleway`, `bicycle=designated`, `cycleway=lane/track` | Strongly preferred (×0.7) |
+| `footway/path` with `bicycle=yes`, park alleys | Preferred (×0.85) |
+| `highway=footway` with no bicycle info | Pushing (×3.0); forbidden in strict mode |
+| Active user-reported obstacle | Forbidden |
+
+**Difficulty** of a route:
+
+```
+S = D + 1.5 × (H / 100) + 0.6 × G + 8 × P_unpaved − 4 × P_bike
+S < 20 → easy · 20 ≤ S < 45 → medium · S ≥ 45 → hard
+```
+
+D is distance in km, H is total ascent in m, G is max grade in %, and the P values are shares from 0 to 1. The coefficients are starting values and will be calibrated against real rides.
+
+## Architecture
+
+```mermaid
+flowchart LR
+    subgraph Clients
+        WEB[Web app<br/>React + MapLibre]
+        MOB[Mobile app<br/>React Native]
+    end
+    subgraph Server["Server (Java 21 + Spring Boot)"]
+        API[REST API<br/>JWT, validation]
+        SVC[Obstacles, ratings,<br/>saved routes]
+        ROUTER[A* router<br/>bike profiles]
+        GRAPH[(In-memory graph)]
+    end
+    DB[(PostgreSQL + PostGIS)]
+    S3[(Object storage<br/>.osm.pbf, DEM, graph.bin)]
+    IMP[Importer<br/>weekly]
+    OSM[OpenStreetMap + elevation]
+
+    WEB -- HTTPS / JSON --> API
+    MOB -- HTTPS / JSON --> API
+    API --> SVC --> DB
+    API --> ROUTER --> GRAPH
+    OSM --> IMP --> S3 -- loaded at startup --> GRAPH
+```
+
+The road network is **not** stored in the database: it is large, only changes on a new import, and has to be traversed very fast. PostgreSQL stores users, routes, ratings and obstacles.
+
+## Tech stack
+
+| Part | Technology |
+|---|---|
+| Backend | Java 21, Spring Boot 3 (Web, Security, Data JPA), Maven |
+| Router | Custom implementation: graph, A\*, profiles |
+| OSM / elevation | osm4j, Copernicus DEM GLO-30, GeoTools |
+| Database | PostgreSQL 16 + PostGIS, Hibernate Spatial, Flyway |
+| Web client | React + TypeScript, Vite, MapLibre GL JS, Chart.js |
+| Mobile client | React Native (Expo) + MapLibre React Native |
+| Base map | OpenStreetMap vector tiles (OpenFreeMap) |
+| Infrastructure | Docker, Docker Compose, k3s, MinIO / S3 |
+| CI/CD | GitHub Actions, GitHub Container Registry |
+| Tests | JUnit 5, Mockito, Testcontainers |
+| Monitoring | Spring Boot Actuator, Micrometer, Prometheus, Grafana |
+
+## Repository layout
+
+```
+backend/    Spring Boot API and router (Java)
+importer/   OSM and elevation import, graph building
+web/        React + TypeScript client
+mobile/     React Native client
+infra/      docker-compose.yml, Kubernetes manifests, GitHub Actions
+docs/       idea document, diagrams, API description
+```
+
+## Getting started
+
+> Not available yet. These are the planned commands and will be filled in as each part is built.
+
+Requirements: Docker and Docker Compose; for development, JDK 21 and Node.js.
+
+```bash
+# whole project (frontend, api, db, minio, monitoring)
+docker compose -f infra/docker-compose.yml up
+
+# build the graph for Sofia
+docker compose -f infra/docker-compose.yml run --rm importer
+
+# backend only, locally
+cd backend && ./mvnw spring-boot:run
+
+# web client, locally
+cd web && npm install && npm run dev
+```
+
+## REST API (main endpoints)
+
+| Endpoint | Action |
+|---|---|
+| `GET /api/route?from=&to=&profile=` | Route (GeoJSON + stats + elevation profile) |
+| `GET /api/route/gpx?from=&to=&profile=` | The same route as GPX |
+| `GET /api/presets?difficulty=&maxKm=&near=` | Preset routes with filters |
+| `GET /api/presets/{id}` | Preset route details and ratings |
+| `POST /api/presets/{id}/ratings` | Rating and comment (signed-in user) |
+| `POST /api/auth/register`, `/api/auth/login` | Sign up and sign in (JWT) |
+| `GET \| POST \| DELETE /api/saved-routes` | The user's saved routes |
+| `GET /api/obstacles?bbox=` | Obstacles in the visible map area |
+| `POST /api/obstacles`, `/api/obstacles/{id}/confirm` | Report and confirm an obstacle |
+| `PATCH /api/obstacles/{id}` | Approve or close a report (moderator) |
+
+## Roadmap
+
+- [ ] 1. **Idea and planning** – document, diagrams, repository ← *now*
+- [ ] 2. OSM import for Sofia, elevation, graph; A\* and profiles tested from the console
+- [ ] 3. REST API, PostgreSQL schema, Docker Compose
+- [ ] 4. Web client: map, route, stats, elevation profile
+- [ ] 5. Preset routes, difficulty, filters, ratings
+- [ ] 6. Obstacles, confirmations, moderator panel
+- [ ] 7. CI/CD and cloud (VM with Docker Compose), then k3s and monitoring
+- [ ] 8. Mobile app, then GPS navigation
+
+## Subjects covered
+
+| Subject | What the project covers |
+|---|---|
+| **РС** (software development) | Requirements, architecture, REST API, web and mobile clients, tests, Git workflow, documentation |
+| **ООП** (OOP) | Graph and router in Java: interfaces (`RoutingProfile`, `PathFinder`), polymorphism, encapsulation, enums, Strategy and Builder patterns, SOLID |
+| **БД** (databases) | Normalized schema, 1:N and M:N relations, PostGIS and spatial indexes, Flyway migrations |
+| **ВОТ** (virtualization and cloud) | Docker, Docker Compose, k3s, CronJob, object storage, CI/CD, cloud deployment, scaling, monitoring |
+
+## Data attribution
+
+- Road network: © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors, ODbL licence.
+- Elevation: Copernicus DEM GLO-30, © DLR e.V. 2010–2014 and © Airbus Defence and Space GmbH 2014–2018, provided under the Copernicus programme.
