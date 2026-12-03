@@ -1,0 +1,29 @@
+# Build output
+target/
+build/
+dist/
+node_modules/
+
+# Large map data – lives in object storage, never in git
+*.osm.pbf
+*.osm
+*.tif
+*.tiff
+graph.bin
+*.graph
+data/
+
+# Secrets and local config
+.env
+.env.*
+!.env.example
+
+# IDEs and OS
+.idea/
+*.iml
+.vscode/*
+!.vscode/extensions.json
+.DS_Store
+
+# Local state of the Copilot modernize tool (plans, scan reports, logs)
+.github/modernize/
