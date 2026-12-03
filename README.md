@@ -6,7 +6,7 @@ VeloRoute finds a route from A to B in Sofia that uses the paths between apartme
 
 > School project for РС, ООП, БД and ВОТ · class 11 B, No. 11 · TUES at TU – Sofia · Dimitar Myashkov
 >
-> **Status:** stage 1 – idea and planning. No code yet.
+> **Status:** stage 2 – the routing core (`core/`) is written and tested; the importer, API and clients are next.
 
 ---
 
@@ -70,7 +70,7 @@ flowchart LR
         WEB[Web app<br/>React + MapLibre]
         MOB[Mobile app<br/>React Native]
     end
-    subgraph Server["Server (Java 21 + Spring Boot)"]
+    subgraph Server["Server (Java 25 + Spring Boot)"]
         API[REST API<br/>JWT, validation]
         SVC[Obstacles, ratings,<br/>saved routes]
         ROUTER[A* router<br/>bike profiles]
@@ -94,7 +94,7 @@ The road network is **not** stored in the database: it is large, only changes on
 
 | Part | Technology |
 |---|---|
-| Backend | Java 21, Spring Boot 3 (Web, Security, Data JPA), Maven |
+| Backend | Java 25, Spring Boot 4 (Web, Security, Data JPA), Maven |
 | Router | Custom implementation: graph, A\*, profiles |
 | OSM / elevation | osm4j, Copernicus DEM GLO-30, GeoTools |
 | Database | PostgreSQL 16 + PostGIS, Hibernate Spatial, Flyway |
@@ -109,7 +109,8 @@ The road network is **not** stored in the database: it is large, only changes on
 ## Repository layout
 
 ```
-backend/    Spring Boot API and router (Java)
+core/       routing core in plain Java: graph, bike profiles, A*, difficulty
+backend/    Spring Boot API (Java)
 importer/   OSM and elevation import, graph building
 web/        React + TypeScript client
 mobile/     React Native client
@@ -119,9 +120,16 @@ docs/       idea document, diagrams, API description
 
 ## Getting started
 
-> Not available yet. These are the planned commands and will be filled in as each part is built.
+Requirements: JDK 25 or newer. Maven is not needed – the repository includes the Maven wrapper.
 
-Requirements: Docker and Docker Compose; for development, JDK 21 and Node.js.
+```bash
+# build and run all tests
+./mvnw test
+```
+
+### Planned
+
+These commands will work once the corresponding parts exist. They will also need Docker, Docker Compose and Node.js.
 
 ```bash
 # whole project (frontend, api, db, minio, monitoring)
@@ -131,7 +139,7 @@ docker compose -f infra/docker-compose.yml up
 docker compose -f infra/docker-compose.yml run --rm importer
 
 # backend only, locally
-cd backend && ./mvnw spring-boot:run
+./mvnw -pl backend spring-boot:run
 
 # web client, locally
 cd web && npm install && npm run dev
@@ -154,8 +162,10 @@ cd web && npm install && npm run dev
 
 ## Roadmap
 
-- [ ] 1. **Idea and planning** – document, diagrams, repository ← *now*
-- [ ] 2. OSM import for Sofia, elevation, graph; A\* and profiles tested from the console
+- [x] 1. **Idea and planning** – document, diagrams, repository
+- [ ] 2. **Routing core and import** ← *now*
+  - [x] graph, bike profiles, A\*, route statistics, GPX/GeoJSON, difficulty (`core/`)
+  - [ ] OSM + elevation importer for Sofia, routing from the console
 - [ ] 3. REST API, PostgreSQL schema, Docker Compose
 - [ ] 4. Web client: map, route, stats, elevation profile
 - [ ] 5. Preset routes, difficulty, filters, ratings
