@@ -41,7 +41,7 @@ Root `pom.xml` is the Maven parent of all Java modules (Java 25 target, JUnit 6)
 ```
 core/       Plain Java library, no frameworks: graph, graph.bin format, profiles, A*, Route, difficulty
 backend/    Spring Boot 4 – REST API; depends on core (Spring Boot 3.5 is out of OSS support since June 2026)
-importer/   Java batch job: OSM .osm.pbf + DEM → graph.bin; depends on core
+importer/   Java batch job: OSM .osm.pbf (osmpbf) + Copernicus DEM (own GeoTIFF reader) → graph.bin; depends on core
 web/        React + TypeScript (Vite), MapLibre GL JS, Chart.js
 mobile/     React Native (Expo) + MapLibre React Native
 infra/      docker-compose.yml, k8s manifests, GitHub Actions workflows
@@ -116,13 +116,13 @@ Markers: `[Claude]` Claude does it · `[YOU]` Dimitar must do it (Claude gives i
 ### Stage 2 – Routing core and importer (branch `feature/routing-core`)
 - [x] [Claude] `core/`: graph, profiles, A*, Route, difficulty, `graph.bin`, 66 tests
 - [ ] [YOU] Review and merge the `feature/routing-core` PR
-- [ ] [ASK] Libraries for the importer: OSM reader (osm4j vs. a Maven Central alternative such as osmpbf) and GeoTIFF reader (GeoTools, which needs the OSGeo repository, vs. a lighter library)
-- [ ] [ASK] How to cut Sofia: bounding-box filter inside the importer (no extra tools) vs. `osmium extract` (needs `sudo dnf install osmium-tool`)
-- [ ] [Claude] `importer/` module skeleton with a command-line entry point
-- [ ] [Claude] Download `bulgaria-latest.osm.pbf` (Geofabrik) and the Copernicus GLO-30 tile `N42 E023` (AWS open data, no account) into the git-ignored `data/` folder
-- [ ] [Claude] OSM tag → `WayType` / `Surface` / `BikeAccess` / `Barrier` mapping, with a unit test per rule of the tag table
+- [x] [ASK] Libraries for the importer → **osmpbf** (Maven Central) for OSM; **own small GeoTIFF reader** for the DEM (Copernicus tiles are tiled Float32, DEFLATE, floating-point predictor 3), no GeoTools
+- [x] [ASK] How to cut Sofia → **bounding box inside the importer**: lat 42.55–42.80, lon 23.18–23.48 (Sofia + Vitosha foothills); no osmium
+- [ ] [Claude] `importer/` module skeleton with a command-line entry point (module and build ✓; entry point still to do)
+- [x] [Claude] Download `bulgaria-latest.osm.pbf` (Geofabrik) and the Copernicus GLO-30 tile `N42 E023` (AWS open data, no account) into the git-ignored `data/` folder
+- [x] [Claude] OSM tag → `WayType` / `Surface` / `BikeAccess` / `Barrier` mapping, with a unit test per rule of the tag table (`TagMapper`)
 - [ ] [Claude] Split ways into edges at junctions; one-way handling (`oneway`, `oneway:bicycle=no`, `cycleway=opposite*`); `leisure=park` areas → `inPark`
-- [ ] [Claude] Elevation: sample the DEM per node, smooth, bridge/tunnel rule, grade per edge
+- [ ] [Claude] Elevation: sample the DEM per node, smooth, bridge/tunnel rule, grade per edge (GeoTIFF reader ✓, checked on the real tile; sampling and smoothing still to do)
 - [ ] [ASK] The 50 m pushing limit: how to model it (per-way length stored on edges, or a different rule)
 - [ ] [Claude] Write `graph.bin`; report node/edge count, file size, memory and import time
 - [ ] [Claude] Console command: `route <lat,lon> <lat,lon> --profile city|mountain|cargo [--strict]` → stats + `route.geojson`
@@ -214,6 +214,15 @@ Use the Maven wrapper from the repo root (no global Maven needed; JDK 25+ requir
 ./mvnw test                                  # build and test all Java modules
 ./mvnw -pl core test                         # only core
 ./mvnw -pl core test -Dtest=PathFinderTest   # one test class
+./mvnw -pl core,importer test                # importer (needs core built in the same run)
+```
+
+Map data lives in the git-ignored `data/` folder. `CopernicusTileTest` is skipped if the tile is missing. To download:
+
+```bash
+mkdir -p data && cd data
+curl -LO https://download.geofabrik.de/europe/bulgaria-latest.osm.pbf
+curl -LO https://copernicus-dem-30m.s3.amazonaws.com/Copernicus_DSM_COG_10_N42_00_E023_00_DEM/Copernicus_DSM_COG_10_N42_00_E023_00_DEM.tif
 ```
 
 When a new module is created, add its commands here.
