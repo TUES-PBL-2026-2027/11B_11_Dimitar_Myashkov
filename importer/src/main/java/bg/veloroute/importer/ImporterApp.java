@@ -14,7 +14,9 @@ import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Arrays;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
@@ -24,7 +26,7 @@ import java.util.Set;
  * Command-line entry point.
  *
  * <pre>
- * java -jar veloroute-importer.jar build --osm bulgaria-latest.osm.pbf --dem tile.tif --out graph.bin
+ * java -jar veloroute-importer.jar build --osm bulgaria-latest.osm.pbf --dem N42E023_FABDEM_V1-2.tif --out graph.bin
  * java -jar veloroute-importer.jar route --graph graph.bin --from 42.6977,23.3219 --to 42.6680,23.3060
  * </pre>
  */
@@ -34,6 +36,7 @@ public final class ImporterApp {
     static final int NO_ROUTE = 1;
     static final int USAGE = 2;
     static final int FAILED = 3;
+    static final int STAIRS_USED = 4;
 
     private static final String USAGE_TEXT = """
             Usage:
@@ -43,6 +46,10 @@ public final class ImporterApp {
                     [--geojson <file>] [--gpx <file>]
                   Finds a route and prints its statistics. Writes route.geojson unless --geojson says otherwise.
                   --strict forbids pushing the bike on footways.
+              check-stairs --graph <graph.bin> [--report <file.geojson>] [--top <n>]
+                  Routes around every flight of stairs (city profile, with and without pushing). Fails
+                  (exit code 4) if any route uses stairs; lists detours over 1 km and stairs with no
+                  way around, and writes them to stairs-report.geojson unless --report says otherwise.
             """;
 
     private final PrintStream out;
@@ -67,6 +74,7 @@ public final class ImporterApp {
                 case "build" -> build(Options.parse(args, Set.of("osm", "dem", "out", "bbox"), Set.of()));
                 case "route" -> route(Options.parse(args,
                         Set.of("graph", "from", "to", "profile", "geojson", "gpx"), Set.of("strict")));
+                case "check-stairs" -> checkStairs(Options.parse(args, Set.of("graph", "report", "top"), Set.of()));
                 case "help", "--help", "-h" -> {
                     out.print(USAGE_TEXT);
                     yield OK;
@@ -148,6 +156,74 @@ public final class ImporterApp {
             out.println("Wrote " + gpx.get());
         }
         return OK;
+    }
+
+    private int checkStairs(Options options) throws IOException {
+        Path graphFile = options.existingFile("graph");
+        int top = options.value("top").map(ImporterApp::parseCount).orElse(20);
+        Graph graph = GraphFile.read(graphFile);
+        List<BikeProfile> profiles = List.of(Profiles.create("city", true), Profiles.create("city", false));
+
+        long start = System.nanoTime();
+        StairsCheck.Report report = StairsCheck.run(graph, profiles);
+        out.printf(Locale.ROOT, "Checked %,d flights of stairs (%,d dead ends skipped) in %.1f s%n",
+                report.results().size() / profiles.size(), report.deadEnds(), (System.nanoTime() - start) / 1e9);
+
+        for (BikeProfile profile : profiles) {
+            String name = profile.toString();
+            double[] detours = report.of(name, StairsCheck.Outcome.DETOUR).stream()
+                    .mapToDouble(StairsCheck.Result::detourM).sorted().toArray();
+            out.printf(Locale.ROOT, """
+                              %s
+                                way around found      %,6d   detour median %.0f m, 90%% %.0f m, over 1 km: %d
+                                only link to an area  %,6d   of them %d to areas with %.0f m of way or more
+                                end not rideable      %,6d
+                                no route (same area)  %,6d
+                            """, name, detours.length, percentile(detours, 0.5), percentile(detours, 0.9),
+                    Arrays.stream(detours).filter(d -> d > StairsCheck.FLAG_DETOUR_M).count(),
+                    report.of(name, StairsCheck.Outcome.ONLY_LINK).size(),
+                    report.of(name, StairsCheck.Outcome.ONLY_LINK).stream().filter(StairsCheck.Result::flagged).count(),
+                    StairsCheck.FLAG_ISLAND_M,
+                    report.of(name, StairsCheck.Outcome.END_NOT_RIDEABLE).size(),
+                    report.of(name, StairsCheck.Outcome.NO_ROUTE).size());
+        }
+
+        List<StairsCheck.Result> flagged = report.flagged();
+        if (!flagged.isEmpty()) {
+            out.printf("Most suspicious (%d of %d flagged):%n", Math.min(top, flagged.size()), flagged.size());
+            for (StairsCheck.Result r : flagged.subList(0, Math.min(top, flagged.size()))) {
+                out.printf(Locale.ROOT, "  %-14s %.5f,%.5f → %.5f,%.5f  stairs %4.0f m  %s%n", r.profile(),
+                        r.flight().a().lat(), r.flight().a().lon(), r.flight().b().lat(), r.flight().b().lon(),
+                        r.flight().stairsM(), switch (r.outcome()) {
+                            case DETOUR -> String.format(Locale.ROOT, "detour %,.0f m", r.detourM());
+                            case ONLY_LINK -> String.format(Locale.ROOT, "only link to %,.0f m of way", r.islandM());
+                            default -> "NO ROUTE";
+                        });
+            }
+        }
+        Path reportFile = Path.of(options.value("report").orElse("stairs-report.geojson"));
+        Files.writeString(reportFile, StairsCheck.flaggedGeoJson(report), StandardCharsets.UTF_8);
+        out.println("Wrote " + reportFile + " (open it on https://geojson.io)");
+
+        long violations = report.stairsUsed();
+        out.printf("Routes that use stairs: %d%s%n", violations, violations == 0 ? " ✓" : "  ← BUG: stairs must never be used");
+        return violations == 0 ? OK : STAIRS_USED;
+    }
+
+    private static double percentile(double[] sorted, double p) {
+        return sorted.length == 0 ? Double.NaN : sorted[(int) Math.min(sorted.length - 1, Math.floor(p * sorted.length))];
+    }
+
+    private static int parseCount(String text) {
+        try {
+            int n = Integer.parseInt(text.trim());
+            if (n >= 0) {
+                return n;
+            }
+        } catch (NumberFormatException e) {
+            // fall through
+        }
+        throw new IllegalArgumentException("Expected a count but got '" + text + "'");
     }
 
     private static double distance(double lat, double lon, double[] point) {

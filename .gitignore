@@ -13,6 +13,7 @@ graph.bin
 # Output of the importer's route command
 /route.geojson
 /route.gpx
+/stairs-report.geojson
 *.graph
 data/
 

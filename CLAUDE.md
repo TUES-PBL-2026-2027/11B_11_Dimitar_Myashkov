@@ -41,7 +41,7 @@ Root `pom.xml` is the Maven parent of all Java modules (Java 25 target, JUnit 6)
 ```
 core/       Plain Java library, no frameworks: graph, graph.bin format, profiles, A*, Route, difficulty
 backend/    Spring Boot 4 – REST API; depends on core (Spring Boot 3.5 is out of OSS support since June 2026)
-importer/   Java batch job: OSM .osm.pbf (osmpbf) + Copernicus DEM (own GeoTIFF reader) → graph.bin; depends on core
+importer/   Java batch job: OSM .osm.pbf (osmpbf) + FABDEM elevation (own GeoTIFF reader) → graph.bin; depends on core
 web/        React + TypeScript (Vite), MapLibre GL JS, Chart.js
 mobile/     React Native (Expo) + MapLibre React Native
 infra/      docker-compose.yml, k8s manifests, GitHub Actions workflows
@@ -54,7 +54,7 @@ Web and mobile should share the TypeScript API client/types where practical.
 
 ## Architecture rules
 
-- **The road graph is not in the database.** The importer builds it from OSM + Copernicus DEM GLO-30, writes `graph.bin` to object storage (MinIO locally, S3 in the cloud), and the API loads it into memory at startup. Don't propose storing or querying the graph via PostGIS.
+- **The road graph is not in the database.** The importer builds it from OSM + FABDEM (bare-earth version of Copernicus DEM GLO-30), writes `graph.bin` to object storage (MinIO locally, S3 in the cloud), and the API loads it into memory at startup. Don't propose storing or querying the graph via PostGIS.
 - PostgreSQL 16 + PostGIS holds only: `users`, `saved_routes`, `preset_routes`, `route_ratings`, `obstacles`, `obstacle_confirmations`. Geometry is `LINESTRING` / `POINT` in WGS 84 (SRID 4326) with GiST indexes. Schema changes go through **Flyway migrations only**; never edit an applied migration.
 - The `api` service must stay **stateless** (it runs as multiple replicas). Auth is JWT.
 - Layering in `backend`: controllers → services (`RouteService`, `ObstacleService`) → router / repositories.
@@ -78,7 +78,8 @@ This is the main OOP and algorithm deliverable; keep it clean and well tested.
 - Edge cost = `length × k_surface × k_infra × k_grade` + a fixed barrier penalty in metres (kerb 30, cycle barrier 20). Starting values: infra cycleway 0.7, park/bike-allowed path 0.85, quiet street 1.0, big boulevard without bike lane 1.6, pushing 3.0; surface (city) asphalt 1.0, sett 1.3, gravel 1.4, dirt 1.8; grade `1 + 0.15 × grade%` uphill, 1.0 downhill.
 - A* heuristic = haversine distance × `profile.minCostPerMetre()` (currently 0.7 × cheapest surface factor). If a profile can produce a lower product of multipliers, its `minCostPerMetre()` must go down too, or A* stops returning optimal routes. `BikeProfileTest` checks the bound over every tag combination and `PathFinderTest` compares A* with Dijkstra on random graphs – keep both passing. Edge `lengthM` must be ≥ the straight-line distance between its ends.
 - Pushing = `highway=footway` with no bicycle tag, outside a park: cost ×3.0, forbidden in strict mode (`new CityProfile(false)`). The "at most 50 m of pushing" limit from the design is **not implemented yet** – it needs per-way length from the importer.
-- Bridges/tunnels (`bridge=yes`, `tunnel=yes`): compute grade from the two end elevations only, never from DEM samples along the way. Smooth DEM elevations to remove noise.
+- Bridges/tunnels (`bridge=yes`, `tunnel=yes`): compute grade from the two end elevations only, never from DEM samples along the way. Smooth DEM elevations to remove noise. Use a bare-earth DEM (FABDEM): Copernicus GLO-30 is a surface model and puts roofs and tree tops on the road.
+- Route climb/descent ignore bumps under `Route.CLIMB_THRESHOLD_M` (3 m); edge grades are measured over `GraphBuilder.GRADE_WINDOW_M` (100 m).
 
 ### Difficulty score
 
@@ -116,20 +117,21 @@ Markers: `[Claude]` Claude does it · `[YOU]` Dimitar must do it (Claude gives i
 ### Stage 2 – Routing core and importer (branch `feature/routing-core`)
 - [x] [Claude] `core/`: graph, profiles, A*, Route, difficulty, `graph.bin`, 66 tests
 - [ ] [YOU] Review and merge the `feature/routing-core` PR
-- [x] [ASK] Libraries for the importer → **osmpbf** (Maven Central) for OSM; **own small GeoTIFF reader** for the DEM (Copernicus tiles are tiled Float32, DEFLATE, floating-point predictor 3), no GeoTools
+- [x] [ASK] Libraries for the importer → **osmpbf** (Maven Central) for OSM; **own small GeoTIFF reader** for the DEM (tiled Float32, DEFLATE, predictor 2 for FABDEM / 3 for Copernicus), no GeoTools
 - [x] [ASK] How to cut Sofia → **bounding box inside the importer**: lat 42.55–42.80, lon 23.18–23.48 (Sofia + Vitosha foothills); no osmium
 - [x] [Claude] `importer/` module skeleton with a command-line entry point (`ImporterApp`, runnable `importer/target/veloroute-importer.jar`)
 - [x] [Claude] Download `bulgaria-latest.osm.pbf` (Geofabrik) and the Copernicus GLO-30 tile `N42 E023` (AWS open data, no account) into the git-ignored `data/` folder
 - [x] [Claude] OSM tag → `WayType` / `Surface` / `BikeAccess` / `Barrier` mapping, with a unit test per rule of the tag table (`TagMapper`)
 - [x] [Claude] Split ways into edges at junctions; one-way handling (`oneway`, `oneway:bicycle=no`, `cycleway=opposite*`); `leisure=park` areas → `inPark` (closed ways and multipolygon relations); barriers on the edges entering them; fragments under 50 nodes dropped (`GraphBuilder`)
-- [x] [Claude] Elevation: sample the DEM per node, smooth, bridge/tunnel rule, grade per edge (5-point spatial average per node, 60 m grade window, bridges/tunnels levelled between their ends)
+- [x] [Claude] Elevation: sample the DEM per node, smooth, bridge/tunnel rule, grade per edge (5-point spatial average per node, grade window, bridges/tunnels levelled between their ends)
 - [x] [ASK] Elevation noise: Copernicus is a surface model (buildings, trees), so climbs are overstated (centre → Южен парк: +35 m net, but +91 m total climb, max grade 16.6 %) → **both**: bare-earth FABDEM (CC BY-NC-SA, non-commercial) and stronger smoothing
-- [ ] [Claude] Switch to FABDEM; longer grade window and ignore small bumps when summing climb; compare before/after on the test trips
+- [x] [Claude] Switch to FABDEM (tile `N42E023_FABDEM_V1-2.tif`, reader gained predictor 2); grade window 60 → 100 m; climb ignores bumps under 3 m. Test trips, Copernicus → FABDEM: centre → Южен парк +91 m / 16.6 % → +35 m / 8.8 %; Люлин → Младост +199 m / 23.9 % → +99 m / 11.0 %; НДК → Бояна +203 m → +160 m
 - [ ] [ASK] The 50 m pushing limit: how to model it (per-way length stored on edges, or a different rule)
 - [x] [Claude] Write `graph.bin`; report node/edge count, file size, memory and import time — Sofia: 33 s, 310k nodes, 662k edges, 517 parks, `graph.bin` 32 MB (reload 1.8 s), 110 MB heap, import peak 1.2 GB RSS; test routes 80–630 ms
 - [x] [ASK] Packaging the importer as a runnable jar → **maven-shade plugin**
 - [x] [Claude] Snap start/end to the nearest node the profile can actually leave (`core` `Router`; fixed the strict-mode "no route" on the Люлин → Младост trip)
 - [x] [Claude] Console command: `route --from lat,lon --to lat,lon [--profile city|mountain|cargo] [--strict]` → stats + `route.geojson` (+ `--gpx`)
+- [x] [Claude] Automated stairs check `check-stairs` (`StairsCheck`): routes around every flight of stairs, city with and without pushing. Sofia: 3,219 flights, **0 routes use stairs**, city detour median 123 m; 59 flagged (detours > 1 km, stairs as the only link to ≥ 500 m of way, one-way dead ends) – all traced to OSM data (underpasses, escalators, single steps on paths), no importer bugs. Run it after every import
 - [ ] [YOU] Name 5–10 real trips in Sofia you know well, including at least 3 where Google's walking route uses stairs
 - [ ] [YOU] Open each `route.geojson` on geojson.io and judge it; report wrong turns, missing paths and stairs
 - [ ] [Claude] Fix import and tag-mapping problems found; add each case as a regression test
@@ -152,7 +154,7 @@ Markers: `[Claude]` Claude does it · `[YOU]` Dimitar must do it (Claude gives i
 ### Stage 4 – Web client (branch `feature/web`)
 - [ ] [ASK] UI language (Bulgarian, English, or both) and address search provider (Nominatim with its 1 request/s limit vs. Photon)
 - [ ] [Claude] `web/`: Vite + React + TypeScript, typed API client
-- [ ] [Claude] MapLibre map with OpenFreeMap tiles and OSM / Copernicus attribution
+- [ ] [Claude] MapLibre map with OpenFreeMap tiles and OSM / FABDEM / Copernicus attribution
 - [ ] [Claude] Pick A and B by click or address search; profile selector; strict-mode toggle
 - [ ] [Claude] Draw the route; stats panel; elevation chart (Chart.js); GPX download
 - [ ] [Claude] Sign up / login screens, saved routes
@@ -226,18 +228,24 @@ Importer jar (run from the repo root, after downloading the data below):
 
 ```bash
 java -jar importer/target/veloroute-importer.jar build --osm data/bulgaria-latest.osm.pbf \
-    --dem data/Copernicus_DSM_COG_10_N42_00_E023_00_DEM.tif --out data/graph.bin      # ~25 s, area defaults to Sofia
+    --dem data/N42E023_FABDEM_V1-2.tif --out data/graph.bin      # ~25 s, area defaults to Sofia
 java -jar importer/target/veloroute-importer.jar route --graph data/graph.bin \
     --from 42.6977,23.3219 --to 42.6680,23.3060 [--profile city|mountain|cargo] [--strict] [--gpx route.gpx]
+java -jar importer/target/veloroute-importer.jar check-stairs --graph data/graph.bin \
+    [--report stairs-report.geojson] [--top 20]      # ~10 s; run after every import
 ```
 
-Exit codes: 0 route found, 1 no route, 2 usage error, 3 I/O failure.
+Exit codes: 0 OK (route found / no route uses stairs), 1 no route, 2 usage error, 3 I/O failure, 4 a route used stairs (bug).
 
-Map data lives in the git-ignored `data/` folder. `CopernicusTileTest` is skipped if the tile is missing. To download:
+Map data lives in the git-ignored `data/` folder. `FabdemTileTest` and `CopernicusTileTest` are skipped if their tile is missing. To download:
 
 ```bash
 mkdir -p data && cd data
 curl -LO https://download.geofabrik.de/europe/bulgaria-latest.osm.pbf
+# FABDEM comes only as 10°×10° zips (2.1 GB); keep the one Sofia tile (27 MB)
+curl -LO https://data.bris.ac.uk/datasets/s5hqmjcdj8yo2ibzi9b4ew3sn/N40E020-N50E030_FABDEM_V1-2.zip
+unzip -j N40E020-N50E030_FABDEM_V1-2.zip N42E023_FABDEM_V1-2.tif && rm N40E020-N50E030_FABDEM_V1-2.zip
+# optional, for comparison: the Copernicus surface model (41 MB)
 curl -LO https://copernicus-dem-30m.s3.amazonaws.com/Copernicus_DSM_COG_10_N42_00_E023_00_DEM/Copernicus_DSM_COG_10_N42_00_E023_00_DEM.tif
 ```
 
@@ -245,4 +253,4 @@ When a new module is created, add its commands here.
 
 ## Data attribution
 
-OSM data is ODbL ("© OpenStreetMap contributors") and must be credited on the map. Copernicus DEM also needs its attribution. Never commit `.osm.pbf`, DEM GeoTIFFs or `graph.bin`; they belong in object storage and `.gitignore`.
+OSM data is ODbL ("© OpenStreetMap contributors") and must be credited on the map. FABDEM V1-2 (University of Bristol, Hawker et al. 2022) is **CC BY-NC-SA 4.0**: credit it on the map, keep the project non-commercial, and share derived elevation data under the same licence; it is derived from Copernicus DEM, which needs its attribution too. Never commit `.osm.pbf`, DEM GeoTIFFs or `graph.bin`; they belong in object storage and `.gitignore`.

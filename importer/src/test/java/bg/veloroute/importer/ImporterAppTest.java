@@ -87,6 +87,19 @@ class ImporterAppTest {
     }
 
     @Test
+    void checkStairsPassesWhenRoutesGoAroundTheStairs() throws IOException {
+        Path report = dir.resolve("stairs.geojson");
+
+        int code = run("check-stairs", "--graph", graphFile.toString(), "--report", report.toString());
+
+        String output = out.toString(StandardCharsets.UTF_8);
+        assertEquals(ImporterApp.OK, code, output + err.toString(StandardCharsets.UTF_8));
+        assertTrue(output.contains("Checked 1 flights of stairs"), output);
+        assertTrue(output.contains("Routes that use stairs: 0"), output);
+        assertTrue(Files.readString(report).contains("FeatureCollection"));
+    }
+
+    @Test
     void usageErrorsExplainWhatIsWrong() {
         assertEquals(ImporterApp.USAGE, run());
         assertEquals(ImporterApp.USAGE, run("fly"));

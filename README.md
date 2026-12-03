@@ -36,7 +36,7 @@ VeloRoute uses every way you can ride on and excludes every way you can't.
 
 ## How it works
 
-1. The **importer** reads the OpenStreetMap extract (`.osm.pbf`) and the elevation data (Copernicus DEM GLO-30) and builds a graph. Nodes are junctions and points along ways; edges are the segments between them, with length, way type, surface, bicycle access and grade. The graph is saved to a file (`graph.bin`).
+1. The **importer** reads the OpenStreetMap extract (`.osm.pbf`) and the elevation data (FABDEM, a bare-earth version of Copernicus DEM GLO-30 with buildings and trees removed) and builds a graph. Nodes are junctions and points along ways; edges are the segments between them, with length, way type, surface, bicycle access and grade. The graph is saved to a file (`graph.bin`).
 2. The **server** loads the graph into memory at startup.
 3. Each request is answered with **A\***. Every bike profile decides which edges are passable and what they cost:
 
@@ -96,14 +96,14 @@ The road network is **not** stored in the database: it is large, only changes on
 |---|---|
 | Backend | Java 25, Spring Boot 4 (Web, Security, Data JPA), Maven |
 | Router | Custom implementation: graph, A\*, profiles |
-| OSM / elevation | osm4j, Copernicus DEM GLO-30, GeoTools |
+| OSM / elevation | osmpbf, FABDEM (own GeoTIFF reader) |
 | Database | PostgreSQL 16 + PostGIS, Hibernate Spatial, Flyway |
 | Web client | React + TypeScript, Vite, MapLibre GL JS, Chart.js |
 | Mobile client | React Native (Expo) + MapLibre React Native |
 | Base map | OpenStreetMap vector tiles (OpenFreeMap) |
 | Infrastructure | Docker, Docker Compose, k3s, MinIO / S3 |
 | CI/CD | GitHub Actions, GitHub Container Registry |
-| Tests | JUnit 5, Mockito, Testcontainers |
+| Tests | JUnit 6, Mockito, Testcontainers |
 | Monitoring | Spring Boot Actuator, Micrometer, Prometheus, Grafana |
 
 ## Repository layout
@@ -126,15 +126,17 @@ Requirements: JDK 25 or newer. Maven is not needed – the repository includes t
 # build, run all tests and package the importer
 ./mvnw package
 
-# download the map data (once; ~220 MB, kept out of git)
+# download the map data (once; kept out of git)
 mkdir -p data && cd data
-curl -LO https://download.geofabrik.de/europe/bulgaria-latest.osm.pbf
-curl -LO https://copernicus-dem-30m.s3.amazonaws.com/Copernicus_DSM_COG_10_N42_00_E023_00_DEM/Copernicus_DSM_COG_10_N42_00_E023_00_DEM.tif
+curl -LO https://download.geofabrik.de/europe/bulgaria-latest.osm.pbf          # 180 MB
+# elevation: FABDEM comes as a 2.1 GB zip for a 10°×10° area; keep only the Sofia tile (27 MB)
+curl -LO https://data.bris.ac.uk/datasets/s5hqmjcdj8yo2ibzi9b4ew3sn/N40E020-N50E030_FABDEM_V1-2.zip
+unzip -j N40E020-N50E030_FABDEM_V1-2.zip N42E023_FABDEM_V1-2.tif && rm N40E020-N50E030_FABDEM_V1-2.zip
 cd ..
 
 # build the Sofia road graph (~25 s)
 java -jar importer/target/veloroute-importer.jar build --osm data/bulgaria-latest.osm.pbf \
-    --dem data/Copernicus_DSM_COG_10_N42_00_E023_00_DEM.tif --out data/graph.bin
+    --dem data/N42E023_FABDEM_V1-2.tif --out data/graph.bin
 
 # find a route: prints its statistics and writes route.geojson (view it on https://geojson.io)
 java -jar importer/target/veloroute-importer.jar route --graph data/graph.bin \
@@ -142,6 +144,14 @@ java -jar importer/target/veloroute-importer.jar route --graph data/graph.bin \
 ```
 
 Options for `route`: `--profile city|mountain|cargo`, `--strict` (never push the bike on footways), `--gpx route.gpx`.
+
+After each import, check that routing around every flight of stairs works:
+
+```bash
+java -jar importer/target/veloroute-importer.jar check-stairs --graph data/graph.bin
+```
+
+It fails (exit code 4) if any route uses stairs, and lists long detours and stairs that are the only way into an area, with a `stairs-report.geojson` to inspect on geojson.io.
 
 ### Planned
 
@@ -182,7 +192,8 @@ cd web && npm install && npm run dev
 - [ ] 2. **Routing core and import** ← *now*
   - [x] graph, bike profiles, A\*, route statistics, GPX/GeoJSON, difficulty (`core/`)
   - [x] OSM + elevation importer for Sofia, routing from the console
-  - [ ] better elevation data (FABDEM) and real-trip testing
+  - [x] better elevation data (FABDEM) and smoothing
+  - [ ] testing on real trips
 - [ ] 3. REST API, PostgreSQL schema, Docker Compose
 - [ ] 4. Web client: map, route, stats, elevation profile
 - [ ] 5. Preset routes, difficulty, filters, ratings
@@ -202,4 +213,5 @@ cd web && npm install && npm run dev
 ## Data attribution
 
 - Road network: © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors, ODbL licence.
-- Elevation: Copernicus DEM GLO-30, © DLR e.V. 2010–2014 and © Airbus Defence and Space GmbH 2014–2018, provided under the Copernicus programme.
+- Elevation: [FABDEM V1-2](https://data.bris.ac.uk/data/dataset/s5hqmjcdj8yo2ibzi9b4ew3sn), © University of Bristol – Hawker, L. et al. (2022), *A 30 m global map of elevation with forests and buildings removed*, Environmental Research Letters 17 024016 – licensed [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/). VeloRoute is a non-commercial school project.
+- FABDEM is derived from Copernicus DEM GLO-30, © DLR e.V. 2010–2014 and © Airbus Defence and Space GmbH 2014–2018, provided under the Copernicus programme.
