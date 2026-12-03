@@ -129,7 +129,7 @@ Markers: `[Claude]` Claude does it · `[YOU]` Dimitar must do it (Claude gives i
 - [ ] [ASK] The 50 m pushing limit: how to model it (per-way length stored on edges, or a different rule)
 - [x] [Claude] Write `graph.bin`; report node/edge count, file size, memory and import time — Sofia: 33 s, 310k nodes, 662k edges, 517 parks, `graph.bin` 32 MB (reload 1.8 s), 110 MB heap, import peak 1.2 GB RSS; test routes 80–630 ms
 - [x] [ASK] Packaging the importer as a runnable jar → **maven-shade plugin**
-- [x] [Claude] Snap start/end to the nearest node the profile can actually leave (`core` `Router`; fixed the strict-mode "no route" on the Люлин → Младост trip)
+- [x] [Claude] Snap start/end to the nearest node the profile can actually leave (`core` `Router`; fixed the strict-mode "no route" on the Люлин → Младост trip); snap only into the profile's main network (`RideableAreas`, cached per profile; fixed "no route" from метростанция Г. М. Димитров to УНСС, whose campus point snapped to a 2-node island)
 - [x] [Claude] Console command: `route --from lat,lon --to lat,lon [--profile city|mountain|cargo] [--strict]` → stats + `route.geojson` (+ `--gpx`)
 - [x] [Claude] Automated stairs check `check-stairs` (`StairsCheck`): routes around every flight of stairs, city with and without pushing. Sofia: 3,219 flights, **0 routes use stairs**, city detour median 123 m; 59 flagged (detours > 1 km, stairs as the only link to ≥ 500 m of way, one-way dead ends) – all traced to OSM data (underpasses, escalators, single steps on paths), no importer bugs. Run it after every import
 - [ ] [YOU] Name 5–10 real trips in Sofia you know well, including at least 3 where Google's walking route uses stairs

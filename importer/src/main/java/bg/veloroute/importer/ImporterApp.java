@@ -118,7 +118,12 @@ public final class ImporterApp {
                 graph.nodeCount(), graph.edgeCount(), (System.nanoTime() - start) / 1e9);
 
         start = System.nanoTime();
-        Optional<Route> found = new Router(graph).route(from[0], from[1], to[0], to[1], profile);
+        Router router = new Router(graph);
+        router.areas(profile); // once per profile; a server does this at startup
+        out.printf("Found the main network for %s in %.1f s%n", profile, (System.nanoTime() - start) / 1e9);
+
+        start = System.nanoTime();
+        Optional<Route> found = router.route(from[0], from[1], to[0], to[1], profile);
         double ms = (System.nanoTime() - start) / 1e6;
         if (found.isEmpty()) {
             out.printf("No route for profile %s%s.%n", profile,

@@ -31,4 +31,12 @@ public interface RoutingProfile {
     default RoutingProfile avoiding(Collection<Obstacle> obstacles) {
         return new ObstacleAwareProfile(this, obstacles);
     }
+
+    /**
+     * The profile without per-request additions such as obstacles. Data computed once per profile
+     * (like the router's main network) is computed for this profile and shared between requests.
+     */
+    default RoutingProfile withoutObstacles() {
+        return this;
+    }
 }

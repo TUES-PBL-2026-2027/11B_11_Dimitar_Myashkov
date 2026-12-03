@@ -1,5 +1,6 @@
 package bg.veloroute.core.routing;
 
+import bg.veloroute.core.graph.BikeAccess;
 import bg.veloroute.core.graph.Edge;
 import bg.veloroute.core.graph.Graph;
 import bg.veloroute.core.graph.Node;
@@ -15,12 +16,14 @@ import static bg.veloroute.core.TestGeo.lon;
 import static bg.veloroute.core.TestGeo.node;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class RouterTest {
 
     //   S ── sidewalk (push) ── s1          (y = 10 m)
+    //   |                        |          footway links
     //   A ──────── street ────────── B      (y = 0 m)
     private final Node a = node(1, 0, 0);
     private final Node b = node(2, 0, 300);
@@ -29,6 +32,8 @@ class RouterTest {
     private final Graph graph = Graph.builder()
             .addTwoWay(Edge.between(a, b).build())
             .addTwoWay(Edge.between(sidewalkStart, sidewalkEnd).wayType(WayType.FOOTWAY).build())
+            .addTwoWay(Edge.between(a, sidewalkStart).wayType(WayType.FOOTWAY).build())
+            .addTwoWay(Edge.between(b, sidewalkEnd).wayType(WayType.FOOTWAY).build())
             .build();
     private final Router router = new Router(graph);
 
@@ -43,6 +48,30 @@ class RouterTest {
 
         Route strict = router.route(fromLat, lon(0), toLat, lon(300), new CityProfile(false)).orElseThrow();
         assertEquals(List.of(a, b), strict.nodes());
+    }
+
+    @Test
+    void neverSnapsToASmallIslandCutOffFromTheMainNetwork() {
+        // A 20 m path right next to the destination, reachable only over a road closed to bikes.
+        Node islandA = node(10, 30, 300);
+        Node islandB = node(11, 30, 320);
+        Graph withIsland = Graph.builder()
+                .addTwoWay(Edge.between(a, b).build())
+                .addTwoWay(Edge.between(islandA, islandB).wayType(WayType.PATH).build())
+                .addTwoWay(Edge.between(b, islandA).bikeAccess(BikeAccess.NO).build())
+                .build();
+        Router islandRouter = new Router(withIsland);
+
+        assertEquals(b, islandRouter.snap(lat(29), lon(305), new CityProfile()).orElseThrow());
+        Route route = islandRouter.route(lat(0), lon(0), lat(29), lon(305), new CityProfile()).orElseThrow();
+        assertEquals(List.of(a, b), route.nodes());
+    }
+
+    @Test
+    void obstaclesDoNotChangeTheCachedNetwork() {
+        CityProfile city = new CityProfile();
+        assertSame(router.areas(city), router.areas(city.avoiding(List.of())));
+        assertSame(router.areas(city), router.areas(new CityProfile()));
     }
 
     @Test

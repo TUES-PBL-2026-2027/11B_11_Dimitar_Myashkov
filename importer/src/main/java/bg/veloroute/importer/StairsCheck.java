@@ -7,6 +7,7 @@ import bg.veloroute.core.graph.WayType;
 import bg.veloroute.core.profile.RoutingProfile;
 import bg.veloroute.core.routing.AStarPathFinder;
 import bg.veloroute.core.routing.PathFinder;
+import bg.veloroute.core.routing.RideableAreas;
 import bg.veloroute.core.routing.Route;
 
 import java.util.ArrayDeque;
@@ -19,6 +20,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.OptionalInt;
 import java.util.Set;
 
 /**
@@ -110,7 +112,7 @@ final class StairsCheck {
         PathFinder pathFinder = new AStarPathFinder();
         List<Result> results = new ArrayList<>();
         for (RoutingProfile profile : profiles) {
-            Areas areas = Areas.of(graph, profile);
+            RideableAreas areas = RideableAreas.of(graph, profile);
             results.addAll(flights.flights().parallelStream()
                     .map(flight -> check(graph, pathFinder, profile, areas, flight))
                     .toList());
@@ -118,79 +120,21 @@ final class StairsCheck {
         return new Report(results, flights.deadEnds());
     }
 
-    private static Result check(Graph graph, PathFinder pathFinder, RoutingProfile profile, Areas areas,
+    private static Result check(Graph graph, PathFinder pathFinder, RoutingProfile profile, RideableAreas areas,
                                 Flight flight) {
         String name = profile.toString();
-        Integer areaA = areas.areaOf(flight.a());
-        Integer areaB = areas.areaOf(flight.b());
-        if (areaA == null || areaB == null) {
+        OptionalInt areaA = areas.areaOf(flight.a());
+        OptionalInt areaB = areas.areaOf(flight.b());
+        if (areaA.isEmpty() || areaB.isEmpty()) {
             return new Result(flight, name, Outcome.END_NOT_RIDEABLE, 0, 0, 0);
         }
-        if (!areaA.equals(areaB)) {
-            double island = Math.min(areas.lengthM(areaA), areas.lengthM(areaB));
+        if (areaA.getAsInt() != areaB.getAsInt()) {
+            double island = Math.min(areas.lengthM(areaA.getAsInt()), areas.lengthM(areaB.getAsInt()));
             return new Result(flight, name, Outcome.ONLY_LINK, 0, island, 0);
         }
         Optional<Route> route = pathFinder.findPath(graph, flight.a(), flight.b(), profile);
         return route.map(r -> new Result(flight, name, Outcome.DETOUR, r.distanceM(), 0, stairsIn(r)))
                 .orElseGet(() -> new Result(flight, name, Outcome.NO_ROUTE, 0, 0, 0));
-    }
-
-    /**
-     * The connected areas a profile can ride in, ignoring direction: union-find over the edges the
-     * profile may use, with the total length of way in each area.
-     */
-    private static final class Areas {
-        private final Map<Long, Integer> indexOf = new HashMap<>();
-        private int[] parent;
-        private double[] lengthM;
-
-        static Areas of(Graph graph, RoutingProfile profile) {
-            Areas areas = new Areas();
-            List<Edge> rideable = graph.edges().filter(profile::isTraversable).toList();
-            for (Edge edge : rideable) {
-                areas.indexOf.putIfAbsent(edge.from().id(), areas.indexOf.size());
-                areas.indexOf.putIfAbsent(edge.to().id(), areas.indexOf.size());
-            }
-            int n = areas.indexOf.size();
-            areas.parent = new int[n];
-            for (int i = 0; i < n; i++) {
-                areas.parent[i] = i;
-            }
-            for (Edge edge : rideable) {
-                areas.union(areas.indexOf.get(edge.from().id()), areas.indexOf.get(edge.to().id()));
-            }
-            // Count each way once, whether it is one-way or two-way.
-            areas.lengthM = new double[n];
-            Set<Edge> counted = new HashSet<>();
-            for (Edge edge : rideable) {
-                if (!counted.contains(edge.reversed()) && counted.add(edge)) {
-                    areas.lengthM[areas.find(areas.indexOf.get(edge.from().id()))] += edge.lengthM();
-                }
-            }
-            return areas;
-        }
-
-        /** The area a node is in, or {@code null} if the profile may ride no way at the node. */
-        Integer areaOf(Node node) {
-            Integer index = indexOf.get(node.id());
-            return index == null ? null : find(index);
-        }
-
-        double lengthM(int area) {
-            return lengthM[area];
-        }
-
-        private int find(int i) {
-            while (parent[i] != i) {
-                parent[i] = parent[parent[i]];
-                i = parent[i];
-            }
-            return i;
-        }
-
-        private void union(int a, int b) {
-            parent[find(a)] = find(b);
-        }
     }
 
     record Flights(List<Flight> flights, int deadEnds) {

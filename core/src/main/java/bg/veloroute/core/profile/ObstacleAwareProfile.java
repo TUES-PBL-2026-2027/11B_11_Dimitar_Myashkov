@@ -45,4 +45,9 @@ final class ObstacleAwareProfile implements RoutingProfile {
     public double minCostPerMetre() {
         return delegate.minCostPerMetre();
     }
+
+    @Override
+    public RoutingProfile withoutObstacles() {
+        return delegate.withoutObstacles();
+    }
 }
