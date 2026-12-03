@@ -12,7 +12,7 @@
 
     <artifactId>veloroute-importer</artifactId>
     <name>VeloRoute Importer</name>
-    <description>Builds graph.bin from an OpenStreetMap extract and the Copernicus elevation model.</description>
+    <description>Builds graph.bin from an OpenStreetMap extract and an elevation model (FABDEM or Copernicus DEM).</description>
 
     <dependencies>
         <dependency>

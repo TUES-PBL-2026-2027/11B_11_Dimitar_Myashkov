@@ -12,10 +12,11 @@ import java.util.zip.DataFormatException;
 import java.util.zip.Inflater;
 
 /**
- * Reads single-band Float32 GeoTIFF elevation files such as the Copernicus DEM GLO-30 tiles.
+ * Reads single-band Float32 GeoTIFF elevation files such as the Copernicus DEM GLO-30 and
+ * FABDEM tiles.
  *
  * <p>Supported: classic (not Big) TIFF, either byte order, tiles or strips, no compression or
- * DEFLATE, predictor 1 (none) or 3 (floating point), and georeferencing through the
+ * DEFLATE, predictor 1 (none), 2 (horizontal) or 3 (floating point), and georeferencing through the
  * ModelPixelScale and ModelTiepoint tags. Anything else is rejected with a clear error.
  */
 public final class GeoTiffReader {
@@ -49,6 +50,7 @@ public final class GeoTiffReader {
     private static final int COMPRESSION_DEFLATE = 8;
     private static final int COMPRESSION_DEFLATE_OLD = 32946;
     private static final int PREDICTOR_NONE = 1;
+    private static final int PREDICTOR_HORIZONTAL = 2;
     private static final int PREDICTOR_FLOATING_POINT = 3;
     private static final int SAMPLE_FORMAT_FLOAT = 3;
 
@@ -186,7 +188,8 @@ public final class GeoTiffReader {
             require(compression == COMPRESSION_NONE || compression == COMPRESSION_DEFLATE
                     || compression == COMPRESSION_DEFLATE_OLD, "unsupported compression " + compression);
             int predictor = tags.optional(PREDICTOR, PREDICTOR_NONE);
-            require(predictor == PREDICTOR_NONE || predictor == PREDICTOR_FLOATING_POINT,
+            require(predictor == PREDICTOR_NONE || predictor == PREDICTOR_HORIZONTAL
+                            || predictor == PREDICTOR_FLOATING_POINT,
                     "unsupported predictor " + predictor);
 
             // Tiles and strips are both "chunks"; a strip is a chunk as wide as the image.
@@ -261,6 +264,17 @@ public final class GeoTiffReader {
                                 | (raw[start + chunkWidth + i] & 0xFF) << 16
                                 | (raw[start + 2 * chunkWidth + i] & 0xFF) << 8
                                 | (raw[start + 3 * chunkWidth + i] & 0xFF);
+                        samples[row * chunkWidth + i] = Float.intBitsToFloat(bits);
+                    }
+                }
+            } else if (predictor == PREDICTOR_HORIZONTAL) {
+                // Each sample is stored as the difference from its left neighbour, computed on the
+                // 32-bit words (not on the float values), as libtiff and GDAL write it.
+                ByteBuffer data = ByteBuffer.wrap(raw).order(buffer.order());
+                for (int row = 0; row < rows; row++) {
+                    int bits = 0;
+                    for (int i = 0; i < chunkWidth; i++) {
+                        bits += data.getInt((row * chunkWidth + i) * 4);
                         samples[row * chunkWidth + i] = Float.intBitsToFloat(bits);
                     }
                 }

@@ -36,6 +36,33 @@ class RouteTest {
     }
 
     @Test
+    void smallBumpsAreNotCountedAsClimb() {
+        // 40 edges of 10 m that go up and down 1 m in turn, then a real 6 m climb over 60 m.
+        List<Edge> edges = new java.util.ArrayList<>();
+        Node current = a;
+        for (int i = 0; i < 40; i++) {
+            Node next = node(100 + i, 0, 10 * (i + 1), 600);
+            edges.add(Edge.between(current, next).lengthM(10).grade(i % 2 == 0 ? 10 : -10).build());
+            current = next;
+        }
+        Node top = node(200, 0, 460, 606);
+        edges.add(Edge.between(current, top).lengthM(60).grade(10).build());
+
+        Route bumpy = new Route(a, edges);
+
+        assertEquals(6, bumpy.ascentM(), 1e-9);
+        assertEquals(0, bumpy.descentM(), 1e-9);
+    }
+
+    @Test
+    void climbMinusDescentIsTheNetChange() {
+        // Up 2 m: below the threshold, but it is all that happens, so it still counts.
+        Route small = new Route(a, List.of(Edge.between(a, b).lengthM(100).grade(2).build()));
+        assertEquals(2, small.ascentM(), 1e-9);
+        assertEquals(0, small.descentM(), 1e-9);
+    }
+
+    @Test
     void downhillOnlyRouteHasZeroMaxGrade() {
         Route down = new Route(b, List.of(Edge.between(b, a).build())); // 605 m → 600 m
         assertEquals(0, down.maxGrade());

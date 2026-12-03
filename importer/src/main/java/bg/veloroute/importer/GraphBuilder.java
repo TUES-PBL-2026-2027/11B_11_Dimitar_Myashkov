@@ -45,8 +45,12 @@ import java.util.Set;
  */
 public final class GraphBuilder {
 
-    /** Grades are measured over this length of way, to even out DEM noise. */
-    public static final double GRADE_WINDOW_M = 60;
+    /**
+     * Grades are measured over this length of way, to even out DEM noise. On the Sofia test trips
+     * with FABDEM, 60, 100 and 150 m gave climbs within a few metres of each other; 100 m keeps short
+     * real ramps (overpasses, underpasses) visible better than 150 m.
+     */
+    public static final double GRADE_WINDOW_M = 100;
     /** Each node's elevation is the average of the DEM at the node and four points this far away. */
     public static final double SMOOTHING_RADIUS_M = 15;
     /** Fragments with fewer nodes than this are dropped. */
@@ -68,7 +72,7 @@ public final class GraphBuilder {
         this.minFragmentNodes = minFragmentNodes;
     }
 
-    /** Builds the graph for an area from an {@code .osm.pbf} file and one Copernicus DEM tile. */
+    /** Builds the graph for an area from an {@code .osm.pbf} file and one 1° DEM tile (FABDEM or Copernicus GLO-30). */
     public static ImportResult fromOsm(Path pbf, Path demTile, BoundingBox area) throws IOException {
         return new GraphBuilder(GeoTiffReader.read(demTile), area).build(new PbfFile(pbf));
     }

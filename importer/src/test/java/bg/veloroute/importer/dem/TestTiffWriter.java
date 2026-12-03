@@ -21,7 +21,7 @@ final class TestTiffWriter {
     private boolean tiled = true;
     private int chunkSize = 16;
     private boolean deflate;
-    private boolean floatPredictor;
+    private int predictor = 1;
     private boolean pixelIsPoint;
     private String noData;
     private ByteOrder order = ByteOrder.LITTLE_ENDIAN;
@@ -56,8 +56,9 @@ final class TestTiffWriter {
         return this;
     }
 
-    TestTiffWriter floatPredictor(boolean floatPredictor) {
-        this.floatPredictor = floatPredictor;
+    /** TIFF predictor: 1 none, 2 horizontal differencing, 3 floating point. */
+    TestTiffWriter predictor(int predictor) {
+        this.predictor = predictor;
         return this;
     }
 
@@ -98,7 +99,7 @@ final class TestTiffWriter {
         entries.add(shorts(259, deflate ? 8 : 1));
         entries.add(shorts(277, 1));
         entries.add(shorts(284, 1));
-        entries.add(shorts(317, floatPredictor ? 3 : 1));
+        entries.add(shorts(317, predictor));
         entries.add(shorts(339, 3));
         long[] counts = chunks.stream().mapToLong(c -> c.length).toArray();
         Entry offsetsEntry;
@@ -178,7 +179,7 @@ final class TestTiffWriter {
                 float value = x < width && y < height ? values[y * width + x] : 0f; // padding
                 int bits = Float.floatToRawIntBits(value);
                 int start = r * rowBytes;
-                if (floatPredictor) {
+                if (predictor == 3) {
                     raw[start + c] = (byte) (bits >>> 24);
                     raw[start + chunkWidth + c] = (byte) (bits >>> 16);
                     raw[start + 2 * chunkWidth + c] = (byte) (bits >>> 8);
@@ -187,10 +188,15 @@ final class TestTiffWriter {
                     ByteBuffer.wrap(raw, start + c * 4, 4).order(order).putFloat(value);
                 }
             }
-            if (floatPredictor) {
-                int start = r * rowBytes;
+            int start = r * rowBytes;
+            if (predictor == 3) {
                 for (int i = start + rowBytes - 1; i > start; i--) {
                     raw[i] -= raw[i - 1];
+                }
+            } else if (predictor == 2) {
+                ByteBuffer row = ByteBuffer.wrap(raw, start, rowBytes).order(order);
+                for (int c = chunkWidth - 1; c > 0; c--) {
+                    row.putInt(start + c * 4, row.getInt(start + c * 4) - row.getInt(start + (c - 1) * 4));
                 }
             }
         }

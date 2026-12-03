@@ -57,14 +57,49 @@ public final class Route {
         return edges.stream().mapToDouble(Edge::lengthM).sum();
     }
 
-    /** Total climb in metres, from the edges' (smoothed) grades. */
+    /**
+     * Rises and dips smaller than this are treated as noise in the elevation data: they are not
+     * counted as climb or descent. Without it, 1 m of jitter every few metres adds up to tens of
+     * metres of "climb" on a flat ride.
+     */
+    public static final double CLIMB_THRESHOLD_M = 3.0;
+
+    /** Total climb in metres, from the edges' (smoothed) grades, ignoring bumps under {@link #CLIMB_THRESHOLD_M}. */
     public double ascentM() {
-        return edges.stream().mapToDouble(e -> Math.max(0, e.grade()) * e.lengthM() / 100.0).sum();
+        return climbAndDescent()[0];
     }
 
-    /** Total descent in metres, as a positive number. */
+    /** Total descent in metres, as a positive number; see {@link #ascentM()}. */
     public double descentM() {
-        return edges.stream().mapToDouble(e -> Math.max(0, -e.grade()) * e.lengthM() / 100.0).sum();
+        return climbAndDescent()[1];
+    }
+
+    /**
+     * Follows the height along the route and counts a change only once it moves at least the
+     * threshold away from the last counted point. What is left at the end is counted too, so
+     * climb minus descent is always the net change in height.
+     */
+    private double[] climbAndDescent() {
+        double height = 0;
+        double reference = 0;
+        double ascent = 0;
+        double descent = 0;
+        for (Edge edge : edges) {
+            height += edge.grade() * edge.lengthM() / 100.0;
+            if (height - reference >= CLIMB_THRESHOLD_M) {
+                ascent += height - reference;
+                reference = height;
+            } else if (reference - height >= CLIMB_THRESHOLD_M) {
+                descent += reference - height;
+                reference = height;
+            }
+        }
+        if (height > reference) {
+            ascent += height - reference;
+        } else {
+            descent += reference - height;
+        }
+        return new double[]{ascent, descent};
     }
 
     /** Steepest climb in percent; 0 for a route that never climbs. */

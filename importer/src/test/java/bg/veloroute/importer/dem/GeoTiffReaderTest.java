@@ -35,7 +35,7 @@ class GeoTiffReaderTest {
         List<Arguments> variants = new ArrayList<>();
         for (boolean tiled : List.of(true, false)) {
             for (boolean deflate : List.of(true, false)) {
-                for (boolean predictor : List.of(true, false)) {
+                for (int predictor : List.of(1, 2, 3)) {
                     for (ByteOrder order : List.of(ByteOrder.LITTLE_ENDIAN, ByteOrder.BIG_ENDIAN)) {
                         variants.add(Arguments.of(tiled, deflate, predictor, order));
                     }
@@ -45,13 +45,13 @@ class GeoTiffReaderTest {
         return variants.stream();
     }
 
-    @ParameterizedTest(name = "tiled={0} deflate={1} floatPredictor={2} {3}")
+    @ParameterizedTest(name = "tiled={0} deflate={1} predictor={2} {3}")
     @MethodSource("variants")
-    void readsEveryCellInEverySupportedVariant(boolean tiled, boolean deflate, boolean predictor, ByteOrder order)
+    void readsEveryCellInEverySupportedVariant(boolean tiled, boolean deflate, int predictor, ByteOrder order)
             throws IOException {
         float[] values = gradient();
         TestTiffWriter writer = new TestTiffWriter(WIDTH, HEIGHT, values)
-                .deflate(deflate).floatPredictor(predictor).order(order);
+                .deflate(deflate).predictor(predictor).order(order);
         if (tiled) {
             writer.tiles(16);
         } else {
