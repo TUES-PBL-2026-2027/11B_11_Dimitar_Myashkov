@@ -6,7 +6,28 @@ Guidance for Claude Code when working in this repository.
 
 **VeloRoute** – a bicycle router for Sofia that never routes over stairs (`highway=steps`), bike-forbidden ways or user-reported obstacles, plus a catalogue of preset leisure routes rated by difficulty. School PBL project (TUES, 11th grade) graded across four subjects: РС (software dev), ООП (OOP), БД (databases), ВОТ (virtualization/cloud). The design source of truth is the project idea document (`docs/`, Bulgarian) and the README.
 
-**Current stage: 2 – routing core.** `core/` (graph, profiles, A*, difficulty) exists and is tested; the importer, backend and clients do not exist yet. When adding code, follow the structure below rather than inventing a new one.
+**Current stage: 2 – routing core and importer** (see the Work plan below). `core/` exists and is tested; the importer, backend and clients do not exist yet. When adding code, follow the structure below rather than inventing a new one.
+
+## Working agreement (read first)
+
+The owner (Dimitar) wants to approve every important change. Work in small steps and stop at checkpoints.
+
+**Always ask first (use the AskUserQuestion tool, with a recommended option) before:**
+- adding, removing or upgrading a dependency, framework, tool or Maven/npm repository;
+- changing the architecture, module layout, tech stack or anything that differs from the idea document or this file;
+- changing a database schema (new Flyway migration), a REST endpoint's contract, or the `graph.bin` format;
+- changing routing rules, cost coefficients or difficulty weights;
+- anything that costs money, creates accounts, touches secrets, DNS, servers or deployments;
+- `git commit`, `push`, merge, rebase, opening or merging PRs, deleting branches or files;
+- starting a new stage or a `[ASK]` step of the work plan.
+
+**No need to ask for:** writing code and tests inside an approved step, fixing bugs and failing tests you caused, local refactors, reading files, running builds and tests.
+
+**Tasks Claude cannot do itself** (marked `[YOU]` in the plan): accounts and sign-ups, payments, anything in a web UI (GitHub settings, DNS, cloud console), entering secrets, using a phone, riding routes, real-world knowledge of Sofia, and presenting. When you reach one, stop and give Dimitar exact step-by-step instructions (what to click, what to type, what to send back), then wait for him to confirm it is done.
+
+**Keep this file current:** tick `[x]` steps as they finish, update "Current stage", and add new commands to the Commands section. Ticking boxes is not an important change; reordering or adding stages is.
+
+**Git workflow:** one branch per stage (`feature/<stage-name>`), small commits with clear messages, a pull request into `main` at the end of each stage. Dimitar merges PRs.
 
 ## Language
 
@@ -72,7 +93,7 @@ Coefficients are initial values to be calibrated; keep them in configuration or 
 
 ## Testing
 
-- JUnit 5 + Mockito for the router and services; Testcontainers (real PostGIS) for repositories. No H2 stand-ins for spatial queries.
+- JUnit 6 (Jupiter) + Mockito for the router and services; Testcontainers (real PostGIS) for repositories. No H2 stand-ins for spatial queries.
 - Router tests should use small hand-built graphs (e.g. a short path with steps vs. a longer detour) rather than a real OSM extract.
 
 ## Infrastructure order
@@ -82,6 +103,108 @@ Docker Compose on one cloud VM comes **first**. k3s, HPA autoscaling and Terrafo
 ## Priorities when scope is tight
 
 Must-have: A→B without stairs, bike profiles, route stats + elevation profile, preset routes with difficulty. Important: accounts, saved routes, ratings, obstacle reports, GPX, moderator panel. Nice-to-have, and the first to drop: mobile GPS navigation, Kubernetes.
+
+## Work plan
+
+Markers: `[Claude]` Claude does it · `[YOU]` Dimitar must do it (Claude gives instructions) · `[ASK]` a decision Dimitar makes before work continues · **Done when** = the stage's exit check. Each stage ends with a checkpoint: Claude summarises what was built, Dimitar reviews and merges the PR, then the next stage starts.
+
+### Stage 1 – Idea and planning ✅
+- [x] [YOU] Project idea document (PDF) and whiteboard
+- [x] [Claude] README, CLAUDE.md, repository structure
+- [ ] [YOU] Copy the idea PDF into `docs/` and update it to Java 25 / Spring Boot 4
+
+### Stage 2 – Routing core and importer (branch `feature/routing-core`)
+- [x] [Claude] `core/`: graph, profiles, A*, Route, difficulty, `graph.bin`, 66 tests
+- [ ] [YOU] Review and merge the `feature/routing-core` PR
+- [ ] [ASK] Libraries for the importer: OSM reader (osm4j vs. a Maven Central alternative such as osmpbf) and GeoTIFF reader (GeoTools, which needs the OSGeo repository, vs. a lighter library)
+- [ ] [ASK] How to cut Sofia: bounding-box filter inside the importer (no extra tools) vs. `osmium extract` (needs `sudo dnf install osmium-tool`)
+- [ ] [Claude] `importer/` module skeleton with a command-line entry point
+- [ ] [Claude] Download `bulgaria-latest.osm.pbf` (Geofabrik) and the Copernicus GLO-30 tile `N42 E023` (AWS open data, no account) into the git-ignored `data/` folder
+- [ ] [Claude] OSM tag → `WayType` / `Surface` / `BikeAccess` / `Barrier` mapping, with a unit test per rule of the tag table
+- [ ] [Claude] Split ways into edges at junctions; one-way handling (`oneway`, `oneway:bicycle=no`, `cycleway=opposite*`); `leisure=park` areas → `inPark`
+- [ ] [Claude] Elevation: sample the DEM per node, smooth, bridge/tunnel rule, grade per edge
+- [ ] [ASK] The 50 m pushing limit: how to model it (per-way length stored on edges, or a different rule)
+- [ ] [Claude] Write `graph.bin`; report node/edge count, file size, memory and import time
+- [ ] [Claude] Console command: `route <lat,lon> <lat,lon> --profile city|mountain|cargo [--strict]` → stats + `route.geojson`
+- [ ] [YOU] Name 5–10 real trips in Sofia you know well, including at least 3 where Google's walking route uses stairs
+- [ ] [YOU] Open each `route.geojson` on geojson.io and judge it; report wrong turns, missing paths and stairs
+- [ ] [Claude] Fix import and tag-mapping problems found; add each case as a regression test
+- [ ] [ASK] If memory or speed is a problem: switch `Graph` to primitive arrays
+- **Done when:** routes for your test trips avoid stairs, look sensible, and take well under 1 s each
+
+### Stage 3 – Backend and database (branch `feature/backend`)
+- [ ] [ASK] Exact Spring Boot 4.x version; API docs with springdoc-openapi or not
+- [ ] [Claude] `backend/` module: Spring Boot app, Actuator, config profiles (`local`, `prod`)
+- [ ] [Claude] `infra/docker-compose.yml` with `db` (PostGIS 16) and `minio`, plus `.env.example`
+- [ ] [YOU] Copy `.env.example` to `.env` and choose the local passwords
+- [ ] [ASK] Flyway `V1` schema from the ER diagram (show the SQL before applying)
+- [ ] [Claude] Load `graph.bin` at startup (file locally, MinIO in Docker); readiness check waits for the graph
+- [ ] [Claude] `RouteService`, `GET /api/route`, `GET /api/route/gpx`; "no route" response suggests allowing pushing
+- [ ] [Claude] Auth: register and login with JWT, BCrypt passwords, roles USER / MODERATOR
+- [ ] [Claude] Testcontainers tests for repositories, MockMvc tests for controllers
+- [ ] [Claude] Dockerfiles for `api` and `importer`; add both to Compose
+- **Done when:** `docker compose up` starts db, MinIO and API, and `curl` returns a route as GeoJSON
+
+### Stage 4 – Web client (branch `feature/web`)
+- [ ] [ASK] UI language (Bulgarian, English, or both) and address search provider (Nominatim with its 1 request/s limit vs. Photon)
+- [ ] [Claude] `web/`: Vite + React + TypeScript, typed API client
+- [ ] [Claude] MapLibre map with OpenFreeMap tiles and OSM / Copernicus attribution
+- [ ] [Claude] Pick A and B by click or address search; profile selector; strict-mode toggle
+- [ ] [Claude] Draw the route; stats panel; elevation chart (Chart.js); GPX download
+- [ ] [Claude] Sign up / login screens, saved routes
+- [ ] [Claude] `frontend` Dockerfile (nginx) and Compose service
+- [ ] [YOU] Use it on a computer and on your phone's browser; send UX feedback
+- **Done when:** the whole A→B flow works in the browser against the Docker Compose backend
+
+### Stage 5 – Preset routes (branch `feature/presets`)
+- [ ] [YOU] Choose 8–15 real routes (e.g. Южен парк – Борисова градина, Витоша – Бояна) and send their waypoints or GPX files from rides you did
+- [ ] [Claude] Import presets: route through the waypoints, compute stats and difficulty, store in `preset_routes`
+- [ ] [Claude] `GET /api/presets` with difficulty / length / "near me" (PostGIS `ST_DWithin`) filters; detail endpoint
+- [ ] [Claude] Ratings and comments API; catalogue and detail pages in the web client
+- [ ] [YOU] Rate how hard each preset felt to you (easy / medium / hard)
+- [ ] [ASK] Calibrated difficulty weights proposed by Claude from your ratings
+- **Done when:** the catalogue shows all presets with difficulty that matches your judgement
+
+### Stage 6 – Obstacles and moderation (branch `feature/obstacles`)
+- [ ] [ASK] How many confirmations activate or resolve an obstacle; whether a moderator's approval is enough on its own
+- [ ] [Claude] Report endpoint with optional photo upload to MinIO (size and type checks, strip GPS metadata from photos)
+- [ ] [Claude] Confirm endpoint, status changes, rate limiting against spam
+- [ ] [Claude] Router loads ACTIVE obstacles near the requested route and avoids them
+- [ ] [Claude] Map layer with obstacles; report form; moderator panel
+- [ ] [YOU] Create your moderator account (Claude gives the one SQL command) and test the full report → confirm → avoid flow
+- **Done when:** a reported and approved obstacle changes the computed route
+
+### Stage 7 – CI/CD and cloud (branch `feature/cloud`)
+- [ ] [Claude] GitHub Actions: build and test on every push and PR
+- [ ] [YOU] Ask your teacher or org admin to protect `main` (PRs required, CI must pass), if the org allows it
+- [ ] [Claude] Build images and push them to GitHub Container Registry
+- [ ] [YOU] Verify the GitHub Student Developer Pack; claim the free domain (Name.com or Namecheap) with WHOIS privacy on
+- [ ] [ASK] Domain name, cloud provider and server size (recommended: DigitalOcean, 4 GB, Frankfurt)
+- [ ] [YOU] Activate the DigitalOcean credit, create the server with your SSH key, send Claude the IP
+- [ ] [YOU] Point the domain's DNS A records at the server
+- [ ] [Claude] Server setup script: Docker, firewall, Caddy with automatic HTTPS, production Compose file
+- [ ] [YOU] Put production secrets in `.env` on the server and in the GitHub repo secrets (Claude lists which)
+- [ ] [ASK] Where `graph.bin` lives in production (MinIO on the server vs. DigitalOcean Spaces, about $5/month)
+- [ ] [Claude] Weekly GitHub Actions job: build the graph and upload it; API reloads it
+- [ ] [Claude] Deploy workflow over SSH; nightly PostgreSQL backup
+- [ ] [Claude] Prometheus + Grafana dashboards (route time, errors, memory), Grafana behind a login
+- [ ] [ASK] Optional: k3s, autoscaling, Terraform – only if time allows
+- **Done when:** a push to `main` is tested and deployed automatically, and the site works over HTTPS on your domain
+
+### Stage 8 – Mobile app (branch `feature/mobile`)
+- [ ] [ASK] How to share TypeScript code with `web/` (npm workspaces or a shared folder)
+- [ ] [Claude] `mobile/`: Expo app. MapLibre needs native code, so it uses an Expo development build, not Expo Go
+- [ ] [YOU] Install the development build on your Android phone (Claude gives the steps; iOS needs a Mac or a paid Apple account)
+- [ ] [Claude] Map, A→B route, profiles, stats, preset catalogue
+- [ ] [YOU] Test outside on real streets
+- [ ] [ASK] Optional: GPS navigation with turn instructions and rerouting
+- **Done when:** the app shows and follows a route on your phone
+
+### Stage 9 – Final polish and presentation
+- [ ] [Claude] Update README, API description and diagrams to match what was built
+- [ ] [Claude] Make sure each subject (РС, ООП, БД, ВОТ) has clear evidence in the repository; list it for the presentation
+- [ ] [YOU] Prepare and rehearse the presentation and live demo
+- [ ] [YOU] Final check of the PDF in `docs/`, then present
 
 ## Commands
 
