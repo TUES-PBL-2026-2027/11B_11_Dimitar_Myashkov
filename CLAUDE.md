@@ -121,10 +121,14 @@ Markers: `[Claude]` Claude does it · `[YOU]` Dimitar must do it (Claude gives i
 - [ ] [Claude] `importer/` module skeleton with a command-line entry point (module and build ✓; entry point still to do)
 - [x] [Claude] Download `bulgaria-latest.osm.pbf` (Geofabrik) and the Copernicus GLO-30 tile `N42 E023` (AWS open data, no account) into the git-ignored `data/` folder
 - [x] [Claude] OSM tag → `WayType` / `Surface` / `BikeAccess` / `Barrier` mapping, with a unit test per rule of the tag table (`TagMapper`)
-- [ ] [Claude] Split ways into edges at junctions; one-way handling (`oneway`, `oneway:bicycle=no`, `cycleway=opposite*`); `leisure=park` areas → `inPark`
-- [ ] [Claude] Elevation: sample the DEM per node, smooth, bridge/tunnel rule, grade per edge (GeoTIFF reader ✓, checked on the real tile; sampling and smoothing still to do)
+- [x] [Claude] Split ways into edges at junctions; one-way handling (`oneway`, `oneway:bicycle=no`, `cycleway=opposite*`); `leisure=park` areas → `inPark` (closed ways and multipolygon relations); barriers on the edges entering them; fragments under 50 nodes dropped (`GraphBuilder`)
+- [x] [Claude] Elevation: sample the DEM per node, smooth, bridge/tunnel rule, grade per edge (5-point spatial average per node, 60 m grade window, bridges/tunnels levelled between their ends)
+- [x] [ASK] Elevation noise: Copernicus is a surface model (buildings, trees), so climbs are overstated (centre → Южен парк: +35 m net, but +91 m total climb, max grade 16.6 %) → **both**: bare-earth FABDEM (CC BY-NC-SA, non-commercial) and stronger smoothing
+- [ ] [Claude] Switch to FABDEM; longer grade window and ignore small bumps when summing climb; compare before/after on the test trips
 - [ ] [ASK] The 50 m pushing limit: how to model it (per-way length stored on edges, or a different rule)
-- [ ] [Claude] Write `graph.bin`; report node/edge count, file size, memory and import time
+- [x] [Claude] Write `graph.bin`; report node/edge count, file size, memory and import time — Sofia: 33 s, 310k nodes, 662k edges, 517 parks, `graph.bin` 32 MB (reload 1.8 s), 110 MB heap, import peak 1.2 GB RSS; test routes 80–630 ms
+- [x] [ASK] Packaging the importer as a runnable jar → **maven-shade plugin**
+- [ ] [Claude] Snap start/end to the nearest node the profile can actually leave (now strict mode can snap to a pushing-only footway and find no route)
 - [ ] [Claude] Console command: `route <lat,lon> <lat,lon> --profile city|mountain|cargo [--strict]` → stats + `route.geojson`
 - [ ] [YOU] Name 5–10 real trips in Sofia you know well, including at least 3 where Google's walking route uses stairs
 - [ ] [YOU] Open each `route.geojson` on geojson.io and judge it; report wrong turns, missing paths and stairs
