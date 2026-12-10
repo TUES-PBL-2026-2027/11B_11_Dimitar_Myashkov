@@ -57,3 +57,24 @@ export interface RouteOptions {
   profile: Profile;
   pushing: boolean;
 }
+
+/** Which trip: to a destination (A→B), to a stop and back, or a loop from home. */
+export type TripKind = 'to' | 'stop' | 'loop';
+
+export interface TripRequest {
+  from: LatLon;
+  /** destination (kind "to") or stop (kind "stop"); ignored for a loop */
+  other: LatLon | null;
+  kind: TripKind;
+  km: number;
+  hills: Hills;
+}
+
+/** Trip alternatives, best first. */
+export interface TripCollection {
+  type: 'FeatureCollection';
+  mode: TripDetails['mode'];
+  targetKm: number;
+  hills: Hills;
+  features: RouteFeature[];
+}

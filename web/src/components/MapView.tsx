@@ -18,15 +18,20 @@ const ATTRIBUTION =
 
 interface Props {
   from: LatLon | null;
+  /** destination or stop; hidden when null */
   to: LatLon | null;
-  route: RouteFeature | null;
+  /** marker colour of the second point: red for a destination, amber for a stop */
+  toColor?: string;
+  /** routes to draw; the selected one on top, the others faint */
+  routes: RouteFeature[];
+  selected?: number;
   onPick: (point: LatLon) => void;
   onMoveFrom: (point: LatLon) => void;
   onMoveTo: (point: LatLon) => void;
 }
 
-/** The map: click to pick points, drag markers to move them, the route drawn on top. */
-export function MapView({ from, to, route, onPick, onMoveFrom, onMoveTo }: Props) {
+/** The map: click to pick points, drag markers to move them, routes drawn on top. */
+export function MapView({ from, to, toColor = '#dc2626', routes, selected = 0, onPick, onMoveFrom, onMoveTo }: Props) {
   const container = useRef<HTMLDivElement>(null);
   const map = useRef<maplibregl.Map | null>(null);
   const markers = useRef<{ from?: maplibregl.Marker; to?: maplibregl.Marker }>({});
@@ -48,9 +53,18 @@ export function MapView({ from, to, route, onPick, onMoveFrom, onMoveTo }: Props
     m.on('load', () => {
       m.addSource(ROUTE_SOURCE, { type: 'geojson', data: emptyCollection() });
       m.addLayer({
+        id: 'route-other',
+        type: 'line',
+        source: ROUTE_SOURCE,
+        filter: ['==', ['get', 'selected'], 0],
+        layout: { 'line-join': 'round', 'line-cap': 'round' },
+        paint: { 'line-color': '#475569', 'line-width': 4, 'line-opacity': 0.55 },
+      });
+      m.addLayer({
         id: 'route-casing',
         type: 'line',
         source: ROUTE_SOURCE,
+        filter: ['==', ['get', 'selected'], 1],
         layout: { 'line-join': 'round', 'line-cap': 'round' },
         paint: { 'line-color': '#ffffff', 'line-width': 9 },
       });
@@ -58,6 +72,7 @@ export function MapView({ from, to, route, onPick, onMoveFrom, onMoveTo }: Props
         id: 'route-line',
         type: 'line',
         source: ROUTE_SOURCE,
+        filter: ['==', ['get', 'selected'], 1],
         layout: { 'line-join': 'round', 'line-cap': 'round' },
         paint: { 'line-color': '#0f766e', 'line-width': 5 },
       });
@@ -74,19 +89,21 @@ export function MapView({ from, to, route, onPick, onMoveFrom, onMoveTo }: Props
   }, [from]);
 
   useEffect(() => {
-    syncMarker('to', to, '#dc2626', (p) => handlers.current.onMoveTo(p));
-  }, [to]);
+    markers.current.to?.remove(); // the colour may have changed
+    markers.current.to = undefined;
+    syncMarker('to', to, toColor, (p) => handlers.current.onMoveTo(p));
+  }, [to, toColor]);
 
   useEffect(() => {
     const m = map.current;
     if (!m) return;
     const draw = () => {
       const source = m.getSource(ROUTE_SOURCE) as maplibregl.GeoJSONSource | undefined;
-      source?.setData(route ?? emptyCollection());
+      source?.setData(collection(routes, selected));
     };
     if (m.isStyleLoaded()) draw();
     else m.once('load', draw);
-  }, [route]);
+  }, [routes, selected]);
 
   function syncMarker(which: 'from' | 'to', point: LatLon | null, color: string, onMove: (p: LatLon) => void) {
     const m = map.current;
@@ -114,4 +131,15 @@ export function MapView({ from, to, route, onPick, onMoveFrom, onMoveTo }: Props
 
 function emptyCollection(): FeatureCollection {
   return { type: 'FeatureCollection', features: [] };
+}
+
+/** Only the lines go to the map; the selected one is drawn last, on top. */
+function collection(routes: RouteFeature[], selected: number): FeatureCollection {
+  const features = routes.map((route, index) => ({
+    type: 'Feature' as const,
+    geometry: route.geometry,
+    properties: { selected: index === selected ? 1 : 0 },
+  }));
+  features.sort((a, b) => a.properties.selected - b.properties.selected);
+  return { type: 'FeatureCollection', features };
 }

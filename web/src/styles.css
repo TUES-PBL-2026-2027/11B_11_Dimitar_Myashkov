@@ -81,3 +81,21 @@ dd { margin: 0; font-weight: 600; font-variant-numeric: tabular-nums; }
   .panel { width: 100%; height: 48%; border-right: none; border-top: 1px solid var(--border); }
   .map-area { height: 52%; flex: none; }
 }
+
+/* Mode tabs */
+.tabs { display: flex; gap: 4px; margin: 4px 0 12px; border-bottom: 1px solid var(--border); }
+.tab { border: none; border-bottom: 3px solid transparent; border-radius: 0; background: none; padding: 6px 4px; margin-right: 8px; }
+.tab.active { border-bottom-color: var(--teal); color: var(--teal); font-weight: 600; }
+
+/* Trips */
+.trip-form { margin-top: 12px; display: grid; grid-template-columns: 1fr 1fr; gap: 0 10px; align-items: end; }
+.trip-form .primary, .trip-form .hint { grid-column: 1 / -1; }
+.field input { font: inherit; padding: 6px; border-radius: 6px; border: 1px solid var(--border); font-weight: 400; }
+button.primary { background: var(--teal); color: #fff; border-color: var(--teal); font-weight: 600; margin-top: 4px; }
+.hint.small { font-size: 0.8rem; margin-top: 8px; }
+.trips { list-style: none; padding: 0; margin: 14px 0 0; display: flex; flex-direction: column; gap: 6px; }
+.trip { width: 100%; text-align: left; display: grid; grid-template-columns: 1fr auto; gap: 2px 8px; background: #fff; }
+.trip.selected { border-color: var(--teal); background: #f0fdfa; box-shadow: inset 3px 0 0 var(--teal); }
+.trip-title { font-weight: 600; }
+.trip-km { font-weight: 600; font-variant-numeric: tabular-nums; }
+.trip-detail { grid-column: 1 / -1; color: var(--muted); font-size: 0.85rem; }
