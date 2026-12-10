@@ -97,6 +97,7 @@ Coefficients are initial values to be calibrated; keep them in configuration or 
 
 - JUnit 6 (Jupiter) + Mockito for the router and services; Testcontainers (real PostGIS) for repositories. No H2 stand-ins for spatial queries.
 - Router tests should use small hand-built graphs (e.g. a short path with steps vs. a longer detour) rather than a real OSM extract.
+- Exception: real Sofia trips where walking routes use stairs go into `importer` `SofiaTripsTest` (routed on `data/graph.bin`, skipped if it is missing); add each trip Dimitar reports there.
 
 ## Infrastructure order
 
@@ -133,7 +134,7 @@ Markers: `[Claude]` Claude does it · `[YOU]` Dimitar must do it (Claude gives i
 - [x] [Claude] Snap start/end to the nearest node the profile can actually leave (`core` `Router`; fixed the strict-mode "no route" on the Люлин → Младост trip); snap only into the profile's main network (`RideableAreas`, cached per profile; fixed "no route" from метростанция Г. М. Димитров to УНСС, whose campus point snapped to a 2-node island)
 - [x] [Claude] Console command: `route --from lat,lon --to lat,lon [--profile city|mountain|cargo] [--strict]` → stats + `route.geojson` (+ `--gpx`)
 - [x] [Claude] Automated stairs check `check-stairs` (`StairsCheck`): routes around every flight of stairs, city with and without pushing. Sofia: 3,219 flights, **0 routes use stairs**, city detour median 123 m; 59 flagged (detours > 1 km, stairs as the only link to ≥ 500 m of way, one-way dead ends) – all traced to OSM data (underpasses, escalators, single steps on paths), no importer bugs. Run it after every import
-- [ ] [YOU] Name 5–10 real trips in Sofia you know well, including at least 3 where Google's walking route uses stairs
+- [ ] [YOU] Name 5–10 real trips in Sofia you know well, including at least 3 where Google's walking route uses stairs (so far: Младост 1 metro → ТУЕС, in `SofiaTripsTest`)
 - [ ] [YOU] Open each `route.geojson` on geojson.io and judge it; report wrong turns, missing paths and stairs
 - [ ] [Claude] Fix import and tag-mapping problems found; add each case as a regression test
 - [ ] [ASK] If memory or speed is a problem: switch `Graph` to primitive arrays
