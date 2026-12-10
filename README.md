@@ -184,6 +184,15 @@ docker compose -f infra/docker-compose.yml up -d --force-recreate graph-fetch ap
 
 The API description (OpenAPI) is at `http://localhost:8080/swagger-ui.html`. The API is ready (`/actuator/health/readiness`) once the road graph is in memory, about 10 s after start.
 
+**Preset routes** are written by hand as waypoints in [`backend/src/main/resources/presets.json`](backend/src/main/resources/presets.json) (another file: `VELOROUTE_PRESETS_SOURCE=file:/path/presets.json`):
+
+```json
+{"name": "Южен парк – Борисова градина", "area": "Център", "profile": "city",
+ "description": "…", "waypoints": ["42.6700,23.3060", "42.6850,23.3190", "42.6870,23.3370"]}
+```
+
+Every time the API loads a road graph it routes each preset through its waypoints (a loop ends where it starts) and stores the line, statistics and difficulty. A preset that cannot be routed is reported in the log and keeps its old version; a preset removed from the file stays in the database with its ratings until deleted by hand.
+
 ### Web client
 
 Needs Node.js 22. The development server passes `/api` on to the API on port 8080 (Docker or `java -jar`):
@@ -196,7 +205,7 @@ npm test           # unit tests (Vitest)
 npm run build      # type check + production build in web/dist
 ```
 
-Click the map for the start and the end; the route, its statistics, the elevation profile and a GPX download appear on the left. The second tab plans a ride of a chosen length (A→B, there and back via a stop, or a loop) with up to three alternatives to pick from. With an account (sign up in the third tab) any route or ride can be saved, shown again on the map, downloaded as GPX or deleted. The interface is in Bulgarian, with English as a second language.
+Click the map for the start and the end; the route, its statistics, the elevation profile and a GPX download appear on the left. The second tab plans a ride of a chosen length (A→B, there and back via a stop, or a loop) with up to three alternatives to pick from. The catalogue tab lists preset routes (filters: difficulty, length, near me) with their elevation profile and riders' ratings. With an account any route or ride can be saved, shown again on the map, downloaded as GPX or deleted. The interface is in Bulgarian, with English as a second language.
 
 ## REST API (main endpoints)
 
@@ -205,9 +214,10 @@ Click the map for the start and the end; the route, its statistics, the elevatio
 | `GET /api/route?from=&to=&profile=&pushing=` | Route (GeoJSON + stats + elevation profile) |
 | `GET /api/route/gpx?from=&to=&profile=&pushing=` | The same route as GPX |
 | `GET /api/trip?from=&to=\|stop=&km=&hills=` | Up to 3 trips of about `km` (A→B, round trip via a stop, or loop) |
-| `GET /api/presets?difficulty=&maxKm=&near=` | Preset routes with filters |
-| `GET /api/presets/{id}` | Preset route details and ratings |
-| `POST /api/presets/{id}/ratings` | Rating and comment (signed-in user) |
+| `GET /api/presets?difficulty=&minKm=&maxKm=&near=&radiusKm=` | Preset routes with filters, easiest (or nearest) first |
+| `GET /api/presets/{id}` | One preset route: GeoJSON, statistics, elevation profile, average rating |
+| `GET /api/presets/{id}/ratings` | Its ratings and comments |
+| `PUT \| DELETE /api/presets/{id}/rating` | Rate it (1–5 stars, optional comment) or take the rating back (signed-in user) |
 | `POST /api/auth/register`, `/api/auth/login` | Sign up and sign in (JWT) |
 | `GET /api/auth/me` | The signed-in user |
 | `GET \| POST \| DELETE /api/saved-routes` | The user's saved routes |
@@ -233,6 +243,8 @@ Click the map for the start and the end; the route, its statistics, the elevatio
   - [x] sign-up, sign-in and saved routes
   - [ ] address search
 - [ ] 5. Preset routes, difficulty, filters, ratings
+  - [x] catalogue API ("near me" with PostGIS), ratings, catalogue and detail pages
+  - [ ] the real routes and calibrated difficulty
 - [ ] 6. Obstacles, confirmations, moderator panel
 - [ ] 7. CI/CD and cloud (VM with Docker Compose), then k3s and monitoring
 - [ ] 8. Mobile app, then GPS navigation

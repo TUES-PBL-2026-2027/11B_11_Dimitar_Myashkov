@@ -12,12 +12,21 @@ maplibregl.setWorkerUrl(workerUrl);
 const STYLE_URL = 'https://tiles.openfreemap.org/styles/liberty';
 const SOFIA: [number, number] = [23.3219, 42.6977];
 const ROUTE_SOURCE = 'route';
+const SPOT_SOURCE = 'spots';
 const ATTRIBUTION =
   'Elevation: <a href="https://doi.org/10.5523/bris.s5hqmjcdj8yo2ibzi9b4ew3sn" target="_blank">FABDEM V1-2</a> ' +
   '(CC BY-NC-SA 4.0), derived from Copernicus DEM GLO-30';
 
 /** Only the line of a route is drawn. */
 export type Line = Pick<RouteFeature, 'geometry'>;
+
+/** A clickable dot, e.g. where a preset route starts. */
+export interface Spot {
+  id: number;
+  lat: number;
+  lon: number;
+  selected: boolean;
+}
 
 interface Props {
   from: LatLon | null;
@@ -32,6 +41,8 @@ interface Props {
   editable?: boolean;
   /** zoom to this line whenever a different one is given */
   fitTo?: Line | null;
+  spots?: Spot[];
+  onSpot?: (id: number) => void;
   onPick: (point: LatLon) => void;
   onMoveFrom: (point: LatLon) => void;
   onMoveTo: (point: LatLon) => void;
@@ -39,13 +50,14 @@ interface Props {
 
 /** The map: click to pick points, drag markers to move them, routes drawn on top. */
 export function MapView({
-  from, to, toColor = '#dc2626', routes, selected = 0, editable = true, fitTo = null, onPick, onMoveFrom, onMoveTo,
+  from, to, toColor = '#dc2626', routes, selected = 0, editable = true, fitTo = null, spots = NO_SPOTS, onSpot,
+  onPick, onMoveFrom, onMoveTo,
 }: Props) {
   const container = useRef<HTMLDivElement>(null);
   const map = useRef<maplibregl.Map | null>(null);
   const markers = useRef<{ from?: maplibregl.Marker; to?: maplibregl.Marker }>({});
-  const handlers = useRef({ onPick, onMoveFrom, onMoveTo, editable });
-  handlers.current = { onPick, onMoveFrom, onMoveTo, editable };
+  const handlers = useRef({ onPick, onMoveFrom, onMoveTo, onSpot, editable });
+  handlers.current = { onPick, onMoveFrom, onMoveTo, onSpot, editable };
 
   useEffect(() => {
     if (!container.current) return;
@@ -87,6 +99,24 @@ export function MapView({
         layout: { 'line-join': 'round', 'line-cap': 'round' },
         paint: { 'line-color': '#0f766e', 'line-width': 5 },
       });
+      m.addSource(SPOT_SOURCE, { type: 'geojson', data: emptyCollection() });
+      m.addLayer({
+        id: 'spots',
+        type: 'circle',
+        source: SPOT_SOURCE,
+        paint: {
+          'circle-radius': ['case', ['==', ['get', 'selected'], 1], 9, 7],
+          'circle-color': ['case', ['==', ['get', 'selected'], 1], '#0f766e', '#ffffff'],
+          'circle-stroke-color': '#0f766e',
+          'circle-stroke-width': 3,
+        },
+      });
+      m.on('click', 'spots', (e) => {
+        const id = e.features?.[0]?.properties?.id;
+        if (typeof id === 'number') handlers.current.onSpot?.(id);
+      });
+      m.on('mouseenter', 'spots', () => { m.getCanvas().style.cursor = 'pointer'; });
+      m.on('mouseleave', 'spots', () => { m.getCanvas().style.cursor = ''; });
     });
     map.current = m;
     return () => {
@@ -130,6 +160,24 @@ export function MapView({
     else m.once('load', draw);
   }, [routes, selected]);
 
+  useEffect(() => {
+    const m = map.current;
+    if (!m) return;
+    const draw = () => {
+      const source = m.getSource(SPOT_SOURCE) as maplibregl.GeoJSONSource | undefined;
+      source?.setData({
+        type: 'FeatureCollection',
+        features: spots.map((spot) => ({
+          type: 'Feature' as const,
+          geometry: { type: 'Point' as const, coordinates: [spot.lon, spot.lat] },
+          properties: { id: spot.id, selected: spot.selected ? 1 : 0 },
+        })),
+      });
+    };
+    if (m.isStyleLoaded()) draw();
+    else m.once('load', draw);
+  }, [spots]);
+
   function syncMarker(which: 'from' | 'to', point: LatLon | null, color: string, onMove: (p: LatLon) => void) {
     const m = map.current;
     if (!m) return;
@@ -153,6 +201,8 @@ export function MapView({
 
   return <div ref={container} className="map" aria-label="map" />;
 }
+
+const NO_SPOTS: Spot[] = [];
 
 function emptyCollection(): FeatureCollection {
   return { type: 'FeatureCollection', features: [] };

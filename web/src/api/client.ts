@@ -1,7 +1,12 @@
 import type {
   LatLon,
   LoginRequest,
+  PresetFeature,
+  PresetFilter,
+  PresetSummary,
   Problem,
+  Rating,
+  Ratings,
   RegisterRequest,
   RouteFeature,
   RouteOptions,
@@ -150,10 +155,52 @@ export function toSaveRequest(route: RouteFeature, name: string, stop: LatLon | 
   };
 }
 
+// ---- Preset routes ----
+
+export function presetQuery(filter: PresetFilter): string {
+  const params = new URLSearchParams();
+  if (filter.difficulties.length > 0) params.set('difficulty', filter.difficulties.join(','));
+  if (filter.minKm !== null) params.set('minKm', String(filter.minKm));
+  if (filter.maxKm !== null) params.set('maxKm', String(filter.maxKm));
+  if (filter.near) {
+    params.set('near', point(filter.near));
+    params.set('radiusKm', String(filter.radiusKm));
+  }
+  return params.toString();
+}
+
+/** The catalogue, easiest first (nearest first when filter.near is set). */
+export function listPresets(filter: PresetFilter, signal?: AbortSignal,
+  fetchFn: typeof fetch = fetch): Promise<PresetSummary[]> {
+  const query = presetQuery(filter);
+  return call<PresetSummary[]>(`/api/presets${query ? `?${query}` : ''}`, { signal, fetchFn });
+}
+
+/** One preset with its line, statistics and elevation profile. */
+export function getPreset(id: number, signal?: AbortSignal, fetchFn: typeof fetch = fetch): Promise<PresetFeature> {
+  return call<PresetFeature>(`/api/presets/${id}`, { accept: GEOJSON, signal, fetchFn });
+}
+
+export function getRatings(id: number, signal?: AbortSignal, fetchFn: typeof fetch = fetch): Promise<Ratings> {
+  return call<Ratings>(`/api/presets/${id}/ratings`, { signal, fetchFn });
+}
+
+/** Rates a preset, replacing the user's earlier rating. */
+export function ratePreset(token: string, id: number, stars: number, comment: string,
+  fetchFn: typeof fetch = fetch): Promise<Rating> {
+  return call<Rating>(`/api/presets/${id}/rating`, {
+    method: 'PUT', token, body: { stars, comment: comment.trim() || null }, fetchFn,
+  });
+}
+
+export async function deleteRating(token: string, id: number, fetchFn: typeof fetch = fetch): Promise<void> {
+  await call<void>(`/api/presets/${id}/rating`, { method: 'DELETE', token, fetchFn });
+}
+
 // ---- Plumbing ----
 
 interface CallOptions {
-  method?: 'GET' | 'POST' | 'DELETE';
+  method?: 'GET' | 'POST' | 'PUT' | 'DELETE';
   body?: unknown;
   token?: string;
   accept?: string;

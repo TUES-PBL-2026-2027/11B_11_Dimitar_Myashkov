@@ -1,9 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ApiError, fetchRoute, fetchTrip, gpxUrl, saveRoute, toSaveRequest } from './api/client';
-import type { Hills, LatLon, Position, Problem, Profile, RouteFeature, SavedRoute, Session, TripKind } from './api/types';
+import { ApiError, fetchRoute, fetchTrip, getPreset, gpxUrl, saveRoute, toSaveRequest } from './api/client';
+import type {
+  Hills, LatLon, Position, PresetFeature, PresetSummary, Problem, Profile, RouteFeature, SavedRoute, Session, TripKind,
+} from './api/types';
 import { AccountForms } from './components/AccountForms';
 import { ElevationChart } from './components/ElevationChart';
-import { MapView } from './components/MapView';
+import { MapView, type Line, type Spot } from './components/MapView';
+import { PresetCatalogue } from './components/PresetCatalogue';
+import { PresetDetails } from './components/PresetDetails';
 import { RouteStats } from './components/RouteStats';
 import { SavedDetails } from './components/SavedDetails';
 import { SavedList } from './components/SavedList';
@@ -18,9 +22,15 @@ const PROFILES: Profile[] = ['city', 'mountain', 'cargo'];
 const TRIP_KINDS: TripKind[] = ['loop', 'stop', 'to'];
 const HILLS: Hills[] = ['flat', 'some', 'hilly'];
 
-type Mode = 'route' | 'trip' | 'saved';
-const MODES: Mode[] = ['route', 'trip', 'saved'];
-const MODE_LABEL: Record<Mode, Key> = { route: 'modeRoute', trip: 'modeTrip', saved: 'modeSaved' };
+type Mode = 'route' | 'trip' | 'presets' | 'saved';
+const MODES: Mode[] = ['route', 'trip', 'presets', 'saved'];
+const MODE_LABEL: Record<Mode, Key> = { route: 'modeRoute', trip: 'modeTrip', presets: 'modePresets', saved: 'modeSaved' };
+
+type PresetState =
+  | { status: 'idle' }
+  | { status: 'loading' }
+  | { status: 'done'; feature: PresetFeature }
+  | { status: 'error'; problem: Problem | null };
 
 type Result =
   | { status: 'idle' }
@@ -46,10 +56,13 @@ export function App() {
   const [authNote, setAuthNote] = useState<Key | null>(null);
   const [returnTo, setReturnTo] = useState<Mode | null>(null);
   const [savedShown, setSavedShown] = useState<SavedRoute | null>(null);
+  const [presetList, setPresetList] = useState<PresetSummary[]>([]);
+  const [presetId, setPresetId] = useState<number | null>(null);
+  const [preset, setPreset] = useState<PresetState>({ status: 'idle' });
   const tripRequest = useRef<AbortController | null>(null);
   const t = (key: Key) => translate(lang, key);
 
-  const planning = mode !== 'saved';
+  const planning = mode === 'route' || mode === 'trip';
   const needsSecondPoint = mode === 'route' || tripKind !== 'loop';
   const second = needsSecondPoint ? to : null;
   const result = mode === 'trip' ? tripResult : routeResult;
@@ -141,6 +154,22 @@ export function App() {
     setMode('route');
   }
 
+  // The chosen preset with its line and elevation; the list itself has no lines.
+  useEffect(() => {
+    if (presetId === null) {
+      setPreset({ status: 'idle' });
+      return;
+    }
+    const controller = new AbortController();
+    setPreset({ status: 'loading' });
+    getPreset(presetId, controller.signal)
+      .then((feature) => setPreset({ status: 'done', feature }))
+      .catch((error: unknown) => {
+        if (!controller.signal.aborted) setPreset({ status: 'error', problem: problemOf(error) });
+      });
+    return () => controller.abort();
+  }, [presetId]);
+
   function changeMode(next: Mode) {
     setReturnTo(null);
     setMode(next);
@@ -161,9 +190,21 @@ export function App() {
   const shownIndex = mode === 'trip' ? Math.min(selected, routes.length - 1) : 0;
   const shown = planning ? routes[shownIndex] : undefined;
   const canPlan = from !== null && (!needsSecondPoint || to !== null) && tripKm > 0 && tripKm <= 300;
-  const savedLine = useMemo(() => (savedShown?.geometry ? [{ geometry: savedShown.geometry }] : []), [savedShown]);
-  const savedStart = useMemo(() => ends(savedShown, 0), [savedShown]);
-  const savedEnd = useMemo(() => ends(savedShown, -1), [savedShown]);
+  // On "Catalogue" and "Saved" the map only shows the opened route.
+  const viewedLine = useMemo<Line[]>(() => {
+    const geometry = mode === 'saved' ? savedShown?.geometry
+      : mode === 'presets' && preset.status === 'done' ? preset.feature.geometry : undefined;
+    return geometry ? [{ geometry }] : [];
+  }, [mode, savedShown, preset]);
+  const viewedStart = useMemo(() => ends(viewedLine[0], 0), [viewedLine]);
+  const viewedEnd = useMemo(() => ends(viewedLine[0], -1), [viewedLine]);
+  // With no preset opened, the map shows where every listed preset starts.
+  const spotsLine = useMemo<Line | null>(() => (mode === 'presets' && presetList.length > 1
+    ? { geometry: { type: 'LineString', coordinates: presetList.map((p) => p.start) } }
+    : null), [mode, presetList]);
+  const spots = useMemo<Spot[]>(() => (mode !== 'presets' ? [] : presetList.map((p) => ({
+    id: p.id, lon: p.start[0], lat: p.start[1], selected: p.id === presetId,
+  }))), [mode, presetList, presetId]);
   const defaultName = shown
     ? `${t(mode === 'trip' ? `tripKind.${tripKind}` : 'routeName.route')} ${km(shown.properties.distanceM, lang)}`
     : '';
@@ -199,6 +240,26 @@ export function App() {
               </button>
             ))}
           </div>
+
+          {mode === 'presets' && (
+            presetId === null ? (
+              <PresetCatalogue lang={lang} selectedId={presetId} onSelect={setPresetId} onList={setPresetList} />
+            ) : (
+              <>
+                {preset.status === 'loading' && <p className="status">{t('loading')}</p>}
+                {preset.status === 'error' && (
+                  <div className="error" role="alert">
+                    <p>{preset.problem?.detail ?? t('networkError')}</p>
+                    <button type="button" onClick={() => setPresetId(null)}>{t('backToList')}</button>
+                  </div>
+                )}
+                {preset.status === 'done' && (
+                  <PresetDetails preset={preset.feature} lang={lang} session={session}
+                    onBack={() => setPresetId(null)} onSignIn={askToSignIn} onUnauthorized={sessionExpired} />
+                )}
+              </>
+            )
+          )}
 
           {mode === 'saved' && (
             session ? (
@@ -317,15 +378,16 @@ export function App() {
           )}
         </aside>
         <main className="map-area">
-          {/* One map for all tabs; on "Saved" it only shows the opened route. */}
+          {/* One map for all tabs. */}
           <MapView
-            from={planning ? from : savedStart}
-            to={planning ? second : savedEnd}
+            from={planning ? from : viewedStart}
+            to={planning ? second : viewedEnd}
             toColor={planning ? secondColor(mode, tripKind) : undefined}
-            routes={planning ? routes : savedLine}
+            routes={planning ? routes : viewedLine}
             selected={planning ? shownIndex : 0}
             editable={planning}
-            fitTo={planning ? null : (savedLine[0] ?? null)}
+            fitTo={planning ? null : (viewedLine[0] ?? (presetId === null ? spotsLine : null))}
+            spots={spots} onSpot={setPresetId}
             onPick={pick} onMoveFrom={setFrom} onMoveTo={setTo} />
         </main>
       </div>
@@ -341,9 +403,9 @@ function latLon(position: Position): LatLon {
   return { lat: position[1], lon: position[0] };
 }
 
-/** First (index 0) or last (index -1) point of a saved route's line. */
-function ends(route: SavedRoute | null, index: 0 | -1): LatLon | null {
-  const line = route?.geometry?.coordinates ?? [];
+/** First (index 0) or last (index -1) point of a line. */
+function ends(route: Line | undefined, index: 0 | -1): LatLon | null {
+  const line = route?.geometry.coordinates ?? [];
   if (line.length < 2) return null;
   return latLon(index === 0 ? line[0] : line[line.length - 1]);
 }

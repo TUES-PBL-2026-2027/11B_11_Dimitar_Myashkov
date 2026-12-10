@@ -147,3 +147,67 @@ export interface SavedRoute {
   /** only when one route is fetched, not in the list; [lon, lat] */
   geometry?: { type: 'LineString'; coordinates: Position[] };
 }
+
+// Preset routes (/api/presets).
+
+export interface PresetSummary {
+  id: number;
+  name: string;
+  description?: string;
+  area?: string;
+  profile: Profile;
+  distanceM: number;
+  ascentM: number;
+  descentM: number;
+  maxGrade: number;
+  unpavedShare: number;
+  bikeInfraShare: number;
+  difficulty: Difficulty;
+  difficultyScore: number;
+  /** [lon, lat] of the first point */
+  start: [number, number];
+  /** 1–5; absent before the first rating */
+  averageStars?: number;
+  ratings: number;
+  /** metres from the "near" point; only when it was given */
+  fromYouM?: number;
+}
+
+export interface PresetFilter {
+  difficulties: Difficulty[];
+  minKm: number | null;
+  maxKm: number | null;
+  near: LatLon | null;
+  radiusKm: number;
+}
+
+export interface PresetInfo {
+  id: number;
+  name: string;
+  description?: string;
+  area?: string;
+  /** [lon, lat] */
+  waypoints: [number, number][];
+  averageStars?: number;
+  ratings: number;
+}
+
+/** A preset: the same Feature as /api/route, with the catalogue data in properties.preset. */
+export interface PresetFeature extends RouteFeature {
+  properties: RouteProperties & { preset: PresetInfo };
+}
+
+export interface Rating {
+  username: string;
+  stars: number;
+  comment?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface Ratings {
+  averageStars?: number;
+  count: number;
+  /** newest first */
+  ratings: Rating[];
+}

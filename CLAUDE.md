@@ -177,9 +177,9 @@ Markers: `[Claude]` Claude does it · `[YOU]` Dimitar must do it (Claude gives i
 
 ### Stage 5 – Preset routes (branch `feature/presets`)
 - [ ] [YOU] Choose 8–15 real routes (e.g. Южен парк – Борисова градина, Витоша – Бояна) and send their waypoints or GPX files from rides you did
-- [ ] [Claude] Import presets: route through the waypoints, compute stats and difficulty, store in `preset_routes`
-- [ ] [Claude] `GET /api/presets` with difficulty / length / "near me" (PostGIS `ST_DWithin`) filters; detail endpoint
-- [ ] [Claude] Ratings and comments API; catalogue and detail pages in the web client
+- [x] [Claude] Import presets: route through the waypoints, compute stats and difficulty, store in `preset_routes` → **provisional, awaiting Dimitar:** presets are waypoints in `backend/src/main/resources/presets.json` (`"lat,lon"` strings, name, area, description, profile; empty until Dimitar's routes arrive); the API re-routes and upserts them by name every time it loads a graph (`PresetSync`, `Router.routeVia`, PostgreSQL advisory lock so one replica writes); routed with pushing allowed (≤ 50 m, also checked across waypoints); presets removed from the file are logged, not deleted (their ratings are users' data). Checked with 4 sample routes on the real graph (scratchpad only, not committed): stored in 1.5 s
+- [x] [Claude] `GET /api/presets` with difficulty / length / "near me" (PostGIS `ST_DWithin` on `start_location::geography`) filters; detail endpoint (`GET /api/presets/{id}`: the same GeoJSON as `/api/route` plus `properties.preset`, routed again in memory for the elevation profile, cached per graph; 0.2 s first, 0.05 s after)
+- [x] [Claude] Ratings and comments API; catalogue and detail pages in the web client ("Каталог" tab: filters, start points on the map, detail with stats, elevation, GPX, ratings) → **provisional:** `PUT | DELETE /api/presets/{id}/rating` (one rating per user, rating again replaces it, as the table's key allows) and `GET /api/presets/{id}/ratings`, instead of the README's planned `POST /api/presets/{id}/ratings`
 - [ ] [YOU] Rate how hard each preset felt to you (easy / medium / hard)
 - [ ] [ASK] Calibrated difficulty weights proposed by Claude from your ratings
 - **Done when:** the catalogue shows all presets with difficulty that matches your judgement
@@ -251,6 +251,8 @@ docker compose -f infra/docker-compose.yml up -d --force-recreate graph-fetch ap
 Web client (from `web/`, Node.js 22): `npm install`, `npm run dev` (http://localhost:5173, `/api` → `VELOROUTE_API`, default http://localhost:8080), `npm test`, `npm run build`. In Docker it is the `frontend` service on http://localhost:3000.
 
 API description: `http://localhost:8080/swagger-ui.html`. Health: `/actuator/health/liveness`, `/actuator/health/readiness`.
+
+Preset routes: `backend/src/main/resources/presets.json` (waypoints only), synced into `preset_routes` on every graph load; another file with `VELOROUTE_PRESETS_SOURCE=file:/path/presets.json`. The log line `Preset routes: N stored` and warnings name presets that could not be routed.
 
 Importer jar (run from the repo root, after downloading the data below):
 
