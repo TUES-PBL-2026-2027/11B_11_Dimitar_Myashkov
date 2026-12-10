@@ -1,13 +1,19 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ApiError, fetchRoute, fetchTrip, getPreset, gpxUrl, saveRoute, toSaveRequest } from './api/client';
+import {
+  ApiError, fetchRoute, fetchTrip, getPreset, gpxUrl, listObstacles, saveRoute, toSaveRequest,
+} from './api/client';
 import type {
-  Hills, LatLon, Position, PresetFeature, PresetSummary, Problem, Profile, RouteFeature, SavedRoute, Session, TripKind,
+  BBox, Hills, LatLon, Obstacle, Position, PresetFeature, PresetSummary, Problem, Profile, RouteFeature, SavedRoute,
+  Session, TripKind,
 } from './api/types';
 import { AccountForms } from './components/AccountForms';
 import { ElevationChart } from './components/ElevationChart';
-import { MapView, type Line, type Spot } from './components/MapView';
+import { MapView, type Line, type ObstacleDot, type Spot } from './components/MapView';
+import { ModerationQueue } from './components/ModerationQueue';
+import { ObstacleCard } from './components/ObstacleCard';
 import { PresetCatalogue } from './components/PresetCatalogue';
 import { PresetDetails } from './components/PresetDetails';
+import { ReportForm } from './components/ReportForm';
 import { RouteStats } from './components/RouteStats';
 import { SavedDetails } from './components/SavedDetails';
 import { SavedList } from './components/SavedList';
@@ -22,9 +28,15 @@ const PROFILES: Profile[] = ['city', 'mountain', 'cargo'];
 const TRIP_KINDS: TripKind[] = ['loop', 'stop', 'to'];
 const HILLS: Hills[] = ['flat', 'some', 'hilly'];
 
-type Mode = 'route' | 'trip' | 'presets' | 'saved';
-const MODES: Mode[] = ['route', 'trip', 'presets', 'saved'];
-const MODE_LABEL: Record<Mode, Key> = { route: 'modeRoute', trip: 'modeTrip', presets: 'modePresets', saved: 'modeSaved' };
+/** The tabs, and the moderators' queue (opened from the account bar, not a tab). */
+type Mode = 'route' | 'trip' | 'presets' | 'saved' | 'moderation';
+type Tab = Exclude<Mode, 'moderation'>;
+const MODES: Tab[] = ['route', 'trip', 'presets', 'saved'];
+const MODE_LABEL: Record<Tab, Key> = {
+  route: 'modeRoute', trip: 'modeTrip', presets: 'modePresets', saved: 'modeSaved',
+};
+/** Obstacles are loaded this long after the map stops moving. */
+const OBSTACLE_DELAY_MS = 300;
 
 type PresetState =
   | { status: 'idle' }
@@ -59,6 +71,15 @@ export function App() {
   const [presetList, setPresetList] = useState<PresetSummary[]>([]);
   const [presetId, setPresetId] = useState<number | null>(null);
   const [preset, setPreset] = useState<PresetState>({ status: 'idle' });
+  const [bounds, setBounds] = useState<BBox | null>(null);
+  const [obstacles, setObstacles] = useState<Obstacle[]>([]);
+  const [obstacle, setObstacle] = useState<Obstacle | null>(null);
+  const [reporting, setReporting] = useState(false);
+  const [reportPoint, setReportPoint] = useState<LatLon | null>(null);
+  const [reportSent, setReportSent] = useState(false);
+  const [focus, setFocus] = useState<Line | null>(null);
+  // Bumped when an obstacle may have changed: reloads the layer, the queue and the shown route.
+  const [obstacleVersion, setObstacleVersion] = useState(0);
   const tripRequest = useRef<AbortController | null>(null);
   const t = (key: Key) => translate(lang, key);
 
@@ -88,7 +109,21 @@ export function App() {
         if (!controller.signal.aborted) setRouteResult({ status: 'error', problem: problemOf(error) });
       });
     return () => controller.abort();
-  }, [from, to, profile, pushing]);
+  }, [from, to, profile, pushing, obstacleVersion]);
+
+  useEffect(() => {
+    if (!bounds) return;
+    const controller = new AbortController();
+    const timer = setTimeout(() => {
+      listObstacles(bounds, controller.signal)
+        .then(setObstacles)
+        .catch(() => { /* the layer is a help, not essential: keep the last one */ });
+    }, OBSTACLE_DELAY_MS);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [bounds, obstacleVersion]);
 
   // Any change to a trip's inputs makes the shown (or still coming) trips outdated.
   useEffect(() => {
@@ -121,6 +156,38 @@ export function App() {
     setSession(null);
     setSavedShown(null);
     setAuthNote(note);
+    setReporting(false);
+    if (mode === 'moderation') setMode('route');
+  }
+
+  function startReport() {
+    if (!session) {
+      askToSignIn();
+      return;
+    }
+    setObstacle(null);
+    setReportSent(false);
+    setReportPoint(null);
+    setReporting(true);
+  }
+
+  function reported(created: Obstacle) {
+    setReporting(false);
+    setReportPoint(null);
+    setReportSent(true);
+    setObstacle(created);
+    setObstacleVersion((v) => v + 1);
+  }
+
+  function obstacleChanged(changed: Obstacle) {
+    setObstacle(changed);
+    setObstacleVersion((v) => v + 1);
+  }
+
+  function showObstacle(shown: Obstacle) {
+    setObstacle(shown);
+    const at: Position = [shown.lon, shown.lat];
+    setFocus({ geometry: { type: 'LineString', coordinates: [at, at] } });
   }
 
   /** The token was refused (expired, or the server's key changed). */
@@ -176,6 +243,10 @@ export function App() {
   }
 
   function pick(point: LatLon) {
+    if (reporting) {
+      setReportPoint(point);
+      return;
+    }
     if (!needsSecondPoint) {
       setFrom(point);
     } else if (!from || to) {
@@ -202,6 +273,13 @@ export function App() {
   const spotsLine = useMemo<Line | null>(() => (mode === 'presets' && presetList.length > 1
     ? { geometry: { type: 'LineString', coordinates: presetList.map((p) => p.start) } }
     : null), [mode, presetList]);
+  const obstacleDots = useMemo<ObstacleDot[]>(() => {
+    const dots: ObstacleDot[] = obstacles.map((o) => ({
+      id: o.id, lat: o.lat, lon: o.lon, status: o.status, selected: o.id === obstacle?.id,
+    }));
+    if (reporting && reportPoint) dots.push({ id: -1, ...reportPoint, status: 'NEW', selected: true });
+    return dots;
+  }, [obstacles, obstacle, reporting, reportPoint]);
   const spots = useMemo<Spot[]>(() => (mode !== 'presets' ? [] : presetList.map((p) => ({
     id: p.id, lon: p.start[0], lat: p.start[1], selected: p.id === presetId,
   }))), [mode, presetList, presetId]);
@@ -226,6 +304,9 @@ export function App() {
           </header>
           {session && (
             <div className="account-bar">
+              {session.user.role === 'MODERATOR' && (
+                <button type="button" className="link" onClick={() => changeMode('moderation')}>{t('moderation')}</button>
+              )}
               <span className="user" title={session.user.email}>👤 {session.user.username}</span>
               <button type="button" className="link" onClick={() => signOut()}>{t('signOut')}</button>
             </div>
@@ -240,6 +321,22 @@ export function App() {
               </button>
             ))}
           </div>
+
+          {reporting && session && (
+            <ReportForm point={reportPoint} token={session.token} onSent={reported}
+              onCancel={() => { setReporting(false); setReportPoint(null); }} onUnauthorized={sessionExpired} />
+          )}
+          {reportSent && !reporting && <p className="ok" role="status">✓ {t('reportSent')}</p>}
+          {obstacle && !reporting && (
+            <ObstacleCard key={obstacle.id} obstacle={obstacle} lang={lang} session={session}
+              onClose={() => { setObstacle(null); setReportSent(false); }} onChanged={obstacleChanged}
+              onSignIn={askToSignIn} onUnauthorized={sessionExpired} />
+          )}
+
+          {mode === 'moderation' && session && (
+            <ModerationQueue token={session.token} lang={lang} version={obstacleVersion} onShow={showObstacle}
+              onChanged={obstacleChanged} onUnauthorized={sessionExpired} />
+          )}
 
           {mode === 'presets' && (
             presetId === null ? (
@@ -306,6 +403,9 @@ export function App() {
               </button>
             </div>
           </div>
+          {!reporting && (
+            <button type="button" className="link report-link" onClick={startReport}>⚠ {t('reportObstacle')}</button>
+          )}
 
           <label className="field">
             {t('bike')}
@@ -386,8 +486,17 @@ export function App() {
             routes={planning ? routes : viewedLine}
             selected={planning ? shownIndex : 0}
             editable={planning}
-            fitTo={planning ? null : (viewedLine[0] ?? (presetId === null ? spotsLine : null))}
+            fitTo={mode === 'moderation' ? focus
+              : planning ? null : (viewedLine[0] ?? (presetId === null ? spotsLine : null))}
             spots={spots} onSpot={setPresetId}
+            obstacles={obstacleDots} onBounds={setBounds}
+            onObstacle={(id) => {
+              const found = obstacles.find((o) => o.id === id);
+              if (found) {
+                setObstacle(found);
+                setReportSent(false);
+              }
+            }}
             onPick={pick} onMoveFrom={setFrom} onMoveTo={setTo} />
         </main>
       </div>

@@ -3,7 +3,7 @@ import * as maplibregl from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url';
 import type { FeatureCollection } from 'geojson';
-import type { LatLon, RouteFeature } from '../api/types';
+import type { BBox, LatLon, ObstacleStatus, RouteFeature } from '../api/types';
 
 // MapLibre finds its worker next to its own file, which Vite moves; give it the bundled one.
 maplibregl.setWorkerUrl(workerUrl);
@@ -13,12 +13,24 @@ const STYLE_URL = 'https://tiles.openfreemap.org/styles/liberty';
 const SOFIA: [number, number] = [23.3219, 42.6977];
 const ROUTE_SOURCE = 'route';
 const SPOT_SOURCE = 'spots';
+const OBSTACLE_SOURCE = 'obstacles';
+/** Layers whose dots are clicked for themselves, not to put a route point there. */
+const CLICKABLE = ['spots', 'obstacles'];
 const ATTRIBUTION =
   'Elevation: <a href="https://doi.org/10.5523/bris.s5hqmjcdj8yo2ibzi9b4ew3sn" target="_blank">FABDEM V1-2</a> ' +
   '(CC BY-NC-SA 4.0), derived from Copernicus DEM GLO-30';
 
 /** Only the line of a route is drawn. */
 export type Line = Pick<RouteFeature, 'geometry'>;
+
+/** A reported obstacle on the map; NEW is the place of a report being written. */
+export interface ObstacleDot {
+  id: number;
+  lat: number;
+  lon: number;
+  status: ObstacleStatus | 'NEW';
+  selected: boolean;
+}
 
 /** A clickable dot, e.g. where a preset route starts. */
 export interface Spot {
@@ -43,6 +55,10 @@ interface Props {
   fitTo?: Line | null;
   spots?: Spot[];
   onSpot?: (id: number) => void;
+  obstacles?: ObstacleDot[];
+  onObstacle?: (id: number) => void;
+  /** the visible area, after every move (to load what is in it) */
+  onBounds?: (box: BBox) => void;
   onPick: (point: LatLon) => void;
   onMoveFrom: (point: LatLon) => void;
   onMoveTo: (point: LatLon) => void;
@@ -51,13 +67,13 @@ interface Props {
 /** The map: click to pick points, drag markers to move them, routes drawn on top. */
 export function MapView({
   from, to, toColor = '#dc2626', routes, selected = 0, editable = true, fitTo = null, spots = NO_SPOTS, onSpot,
-  onPick, onMoveFrom, onMoveTo,
+  obstacles = NO_OBSTACLES, onObstacle, onBounds, onPick, onMoveFrom, onMoveTo,
 }: Props) {
   const container = useRef<HTMLDivElement>(null);
   const map = useRef<maplibregl.Map | null>(null);
   const markers = useRef<{ from?: maplibregl.Marker; to?: maplibregl.Marker }>({});
-  const handlers = useRef({ onPick, onMoveFrom, onMoveTo, onSpot, editable });
-  handlers.current = { onPick, onMoveFrom, onMoveTo, onSpot, editable };
+  const handlers = useRef({ onPick, onMoveFrom, onMoveTo, onSpot, onObstacle, onBounds, editable });
+  handlers.current = { onPick, onMoveFrom, onMoveTo, onSpot, onObstacle, onBounds, editable };
 
   useEffect(() => {
     if (!container.current) return;
@@ -71,8 +87,15 @@ export function MapView({
     m.addControl(new maplibregl.NavigationControl({ visualizePitch: false }), 'top-right');
     m.addControl(new maplibregl.ScaleControl({ unit: 'metric' }), 'bottom-left');
     m.on('click', (e) => {
+      const layers = CLICKABLE.filter((id) => m.getLayer(id));
+      if (layers.length > 0 && m.queryRenderedFeatures(e.point, { layers }).length > 0) return;
       if (handlers.current.editable) handlers.current.onPick({ lat: e.lngLat.lat, lon: e.lngLat.lng });
     });
+    const reportBounds = () => {
+      const b = m.getBounds();
+      handlers.current.onBounds?.([b.getWest(), b.getSouth(), b.getEast(), b.getNorth()]);
+    };
+    m.on('moveend', reportBounds);
     m.on('load', () => {
       m.addSource(ROUTE_SOURCE, { type: 'geojson', data: emptyCollection() });
       m.addLayer({
@@ -115,8 +138,28 @@ export function MapView({
         const id = e.features?.[0]?.properties?.id;
         if (typeof id === 'number') handlers.current.onSpot?.(id);
       });
-      m.on('mouseenter', 'spots', () => { m.getCanvas().style.cursor = 'pointer'; });
-      m.on('mouseleave', 'spots', () => { m.getCanvas().style.cursor = ''; });
+      m.addSource(OBSTACLE_SOURCE, { type: 'geojson', data: emptyCollection() });
+      m.addLayer({
+        id: 'obstacles',
+        type: 'circle',
+        source: OBSTACLE_SOURCE,
+        paint: {
+          'circle-radius': ['case', ['==', ['get', 'selected'], 1], 10, 7],
+          'circle-color': ['match', ['get', 'status'], 'ACTIVE', '#dc2626', 'NEW', '#2563eb', '#f59e0b'],
+          'circle-opacity': ['match', ['get', 'status'], 'PENDING', 0.75, 1],
+          'circle-stroke-color': '#ffffff',
+          'circle-stroke-width': 2,
+        },
+      });
+      m.on('click', 'obstacles', (e) => {
+        const id = e.features?.[0]?.properties?.id;
+        if (typeof id === 'number' && id > 0) handlers.current.onObstacle?.(id);
+      });
+      for (const layer of CLICKABLE) {
+        m.on('mouseenter', layer, () => { m.getCanvas().style.cursor = 'pointer'; });
+        m.on('mouseleave', layer, () => { m.getCanvas().style.cursor = ''; });
+      }
+      reportBounds();
     });
     map.current = m;
     return () => {
@@ -152,31 +195,34 @@ export function MapView({
   useEffect(() => {
     const m = map.current;
     if (!m) return;
-    const draw = () => {
-      const source = m.getSource(ROUTE_SOURCE) as maplibregl.GeoJSONSource | undefined;
-      source?.setData(collection(routes, selected));
-    };
-    if (m.isStyleLoaded()) draw();
-    else m.once('load', draw);
+    withSource(m, ROUTE_SOURCE, (source) => source.setData(collection(routes, selected)));
   }, [routes, selected]);
 
   useEffect(() => {
     const m = map.current;
     if (!m) return;
-    const draw = () => {
-      const source = m.getSource(SPOT_SOURCE) as maplibregl.GeoJSONSource | undefined;
-      source?.setData({
+    withSource(m, SPOT_SOURCE, (source) => source.setData({
         type: 'FeatureCollection',
         features: spots.map((spot) => ({
           type: 'Feature' as const,
           geometry: { type: 'Point' as const, coordinates: [spot.lon, spot.lat] },
           properties: { id: spot.id, selected: spot.selected ? 1 : 0 },
         })),
-      });
-    };
-    if (m.isStyleLoaded()) draw();
-    else m.once('load', draw);
+      }));
   }, [spots]);
+
+  useEffect(() => {
+    const m = map.current;
+    if (!m) return;
+    withSource(m, OBSTACLE_SOURCE, (source) => source.setData({
+        type: 'FeatureCollection',
+        features: obstacles.map((o) => ({
+          type: 'Feature' as const,
+          geometry: { type: 'Point' as const, coordinates: [o.lon, o.lat] },
+          properties: { id: o.id, status: o.status, selected: o.selected ? 1 : 0 },
+        })),
+      }));
+  }, [obstacles]);
 
   function syncMarker(which: 'from' | 'to', point: LatLon | null, color: string, onMove: (p: LatLon) => void) {
     const m = map.current;
@@ -202,7 +248,19 @@ export function MapView({
   return <div ref={container} className="map" aria-label="map" />;
 }
 
+/**
+ * Runs {@code apply} with a GeoJSON source: at once if it exists, else when the map has loaded (the
+ * sources are added on load). Not isStyleLoaded(): that is false while any source is updating, and
+ * the load event does not come again.
+ */
+function withSource(m: maplibregl.Map, id: string, apply: (source: maplibregl.GeoJSONSource) => void) {
+  const source = m.getSource(id) as maplibregl.GeoJSONSource | undefined;
+  if (source) apply(source);
+  else m.once('load', () => apply(m.getSource(id) as maplibregl.GeoJSONSource));
+}
+
 const NO_SPOTS: Spot[] = [];
+const NO_OBSTACLES: ObstacleDot[] = [];
 
 function emptyCollection(): FeatureCollection {
   return { type: 'FeatureCollection', features: [] };

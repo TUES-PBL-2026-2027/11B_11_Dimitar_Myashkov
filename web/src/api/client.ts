@@ -1,5 +1,8 @@
 import type {
+  BBox,
   LatLon,
+  Obstacle,
+  ObstacleStatus,
   LoginRequest,
   PresetFeature,
   PresetFilter,
@@ -8,6 +11,7 @@ import type {
   Rating,
   Ratings,
   RegisterRequest,
+  ReportRequest,
   RouteFeature,
   RouteOptions,
   SavedRoute,
@@ -197,10 +201,43 @@ export async function deleteRating(token: string, id: number, fetchFn: typeof fe
   await call<void>(`/api/presets/${id}/rating`, { method: 'DELETE', token, fetchFn });
 }
 
+// ---- Obstacles ----
+
+/** {@code west,south,east,north} with 6 decimals (about 10 cm). */
+export function bboxParam(box: BBox): string {
+  return box.map((v) => v.toFixed(6)).join(',');
+}
+
+/** Pending and active reports inside the box (the map layer). */
+export function listObstacles(box: BBox, signal?: AbortSignal, fetchFn: typeof fetch = fetch): Promise<Obstacle[]> {
+  return call<Obstacle[]>(`/api/obstacles?bbox=${bboxParam(box)}`, { signal, fetchFn });
+}
+
+export function reportObstacle(token: string, report: ReportRequest, fetchFn: typeof fetch = fetch): Promise<Obstacle> {
+  return call<Obstacle>('/api/obstacles', { method: 'POST', token, body: report, fetchFn });
+}
+
+/** Someone else's report: is it still there? Voting again replaces the vote. */
+export function voteObstacle(token: string, id: number, stillThere: boolean,
+  fetchFn: typeof fetch = fetch): Promise<Obstacle> {
+  return call<Obstacle>(`/api/obstacles/${id}/confirm`, { method: 'POST', token, body: { stillThere }, fetchFn });
+}
+
+/** Moderators: approve or reopen (ACTIVE), reject or close (RESOLVED). */
+export function reviewObstacle(token: string, id: number, status: Exclude<ObstacleStatus, 'PENDING'>,
+  fetchFn: typeof fetch = fetch): Promise<Obstacle> {
+  return call<Obstacle>(`/api/obstacles/${id}`, { method: 'PATCH', token, body: { status }, fetchFn });
+}
+
+/** Moderators: reports waiting for a decision, oldest first. */
+export function obstacleQueue(token: string, signal?: AbortSignal, fetchFn: typeof fetch = fetch): Promise<Obstacle[]> {
+  return call<Obstacle[]>('/api/obstacles/queue', { token, signal, fetchFn });
+}
+
 // ---- Plumbing ----
 
 interface CallOptions {
-  method?: 'GET' | 'POST' | 'PUT' | 'DELETE';
+  method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
   body?: unknown;
   token?: string;
   accept?: string;

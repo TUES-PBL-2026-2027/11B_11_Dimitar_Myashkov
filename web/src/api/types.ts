@@ -211,3 +211,34 @@ export interface Ratings {
   /** newest first */
   ratings: Rating[];
 }
+
+// Obstacle reports (/api/obstacles).
+
+export type ObstacleType = 'STAIRS' | 'CONSTRUCTION' | 'CLOSED_PATH' | 'HIGH_KERB' | 'OTHER';
+export type ObstacleStatus = 'PENDING' | 'ACTIVE' | 'RESOLVED';
+
+export interface Obstacle {
+  id: number;
+  type: ObstacleType;
+  status: ObstacleStatus;
+  lat: number;
+  lon: number;
+  description?: string;
+  /** ISO 8601 */
+  createdAt: string;
+  /** votes that it is still there / gone */
+  stillThere: number;
+  gone: number;
+  /** only in the moderator's queue */
+  reportedBy?: string;
+}
+
+/** [west, south, east, north] in degrees */
+export type BBox = [number, number, number, number];
+
+export interface ReportRequest {
+  lat: number;
+  lon: number;
+  type: ObstacleType;
+  description: string | null;
+}

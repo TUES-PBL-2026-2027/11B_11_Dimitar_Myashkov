@@ -167,3 +167,24 @@ button.danger { color: #b91c1c; }
 .rating-list p { margin: 4px 0 0; white-space: pre-line; overflow-wrap: anywhere; }
 .rating-head { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
 .stars { color: #f59e0b; letter-spacing: 1px; }
+
+/* Obstacles */
+.report-link { display: block; margin: -6px 0 14px; font-size: 0.9rem; }
+.obstacle-card { border: 1px solid #fcd34d; background: #fffbeb; border-radius: 8px; padding: 10px 12px; margin-bottom: 14px; }
+.obstacle-card.status-active { border-color: #fca5a5; background: #fef2f2; }
+.obstacle-card.status-resolved { border-color: var(--border); background: #f9fafb; }
+.obstacle-card header { align-items: center; }
+.obstacle-status { margin: 4px 0; font-size: 0.85rem; font-weight: 600; }
+.obstacle-card .description { margin: 4px 0; }
+.obstacle-card .hint.small { margin: 6px 0 8px; }
+.obstacle-card .buttons { flex-wrap: wrap; }
+.obstacle-card .moderator { margin-top: 8px; padding-top: 8px; border-top: 1px dashed var(--border); }
+.obstacle-card .error, .obstacle-card .ok { margin: 8px 0 0; }
+.report-form { border: 1px solid #bfdbfe; background: #eff6ff; border-radius: 8px; padding: 10px 12px; margin-bottom: 14px; }
+.report-form h2 { margin-top: 0; }
+.report-form .field select { background: #fff; }
+.moderation h2 { margin-top: 4px; }
+.queue { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 8px; }
+.queue-item { border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; display: flex; flex-direction: column; gap: 4px; }
+.queue-item .buttons { flex-wrap: wrap; margin-top: 4px; }
+.queue-item .buttons button { padding: 3px 10px; font-size: 0.85rem; margin-top: 0; }

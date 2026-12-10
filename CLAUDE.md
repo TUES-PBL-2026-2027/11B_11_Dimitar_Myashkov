@@ -6,7 +6,7 @@ Guidance for Claude Code when working in this repository.
 
 **VeloRoute** – a bicycle router for Sofia that never routes over stairs (`highway=steps`), bike-forbidden ways or user-reported obstacles, plus a catalogue of preset leisure routes rated by difficulty. School PBL project (TUES, 11th grade) graded across four subjects: РС (software dev), ООП (OOP), БД (databases), ВОТ (virtualization/cloud). The design source of truth is the project idea document (`docs/`, Bulgarian) and the README.
 
-**Current stage: 3 – backend and database** (see the Work plan below). `core/`, `importer/` and `backend/` exist and are tested; the web and mobile clients do not exist yet. When adding code, follow the structure below rather than inventing a new one.
+**Current stage: 6 – obstacles and moderation** (stages 3–5 wait for Dimitar's review of their provisional choices) (see the Work plan below). `core/`, `importer/`, `backend/` and `web/` exist and are tested; the mobile client does not exist yet. When adding code, follow the structure below rather than inventing a new one.
 
 ## Working agreement (read first)
 
@@ -185,11 +185,11 @@ Markers: `[Claude]` Claude does it · `[YOU]` Dimitar must do it (Claude gives i
 - **Done when:** the catalogue shows all presets with difficulty that matches your judgement
 
 ### Stage 6 – Obstacles and moderation (branch `feature/obstacles`)
-- [ ] [ASK] How many confirmations activate or resolve an obstacle; whether a moderator's approval is enough on its own
-- [ ] [Claude] Report endpoint with optional photo upload to MinIO (size and type checks, strip GPS metadata from photos)
-- [ ] [Claude] Confirm endpoint, status changes, rate limiting against spam
-- [ ] [Claude] Router loads ACTIVE obstacles near the requested route and avoids them
-- [ ] [Claude] Map layer with obstacles; report form; moderator panel
+- [ ] [ASK] How many confirmations activate or resolve an obstacle; whether a moderator's approval is enough on its own → **provisional, awaiting Dimitar:** 2 "still there" votes make a report ACTIVE; 2 "gone" votes that outnumber "still there" make it RESOLVED; a moderator's decision is enough on its own and always wins (role checked in the database, not only in the token); the reporter cannot vote on their own report; all numbers in `ObstacleProperties` (`veloroute.obstacles.*`)
+- [ ] [Claude] Report endpoint with optional photo upload to MinIO (size and type checks, strip GPS metadata from photos) → reports without photos done (`POST /api/obstacles`); **photo upload waits for Dimitar:** it needs an S3 client dependency (AWS SDK v2 or the MinIO Java client) – not added without approval
+- [x] [Claude] Confirm endpoint, status changes, rate limiting against spam (`POST /api/obstacles/{id}/confirm`, one vote per user that can be changed; `PATCH /api/obstacles/{id}` for moderators, `GET /api/obstacles/queue`; at most 5 reports per user per hour → 429)
+- [x] [Claude] Router loads ACTIVE obstacles near the requested route and avoids them (`ActiveObstacles`: box around the points + 2 km, + half the target length for trips; `RoutingProfile.avoiding`). Checked on the real graph: НДК → Орлов мост 2139 m → 2638 m once an obstacle on the way became ACTIVE
+- [x] [Claude] Map layer with obstacles; report form; moderator panel (red = ACTIVE, amber = PENDING; card with votes; "Модерация" link in the account bar for moderators: show on the map, approve, reject). Checked in the browser on desktop and phone width
 - [ ] [YOU] Create your moderator account (Claude gives the one SQL command) and test the full report → confirm → avoid flow
 - **Done when:** a reported and approved obstacle changes the computed route
 

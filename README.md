@@ -205,7 +205,7 @@ npm test           # unit tests (Vitest)
 npm run build      # type check + production build in web/dist
 ```
 
-Click the map for the start and the end; the route, its statistics, the elevation profile and a GPX download appear on the left. The second tab plans a ride of a chosen length (A→B, there and back via a stop, or a loop) with up to three alternatives to pick from. The catalogue tab lists preset routes (filters: difficulty, length, near me) with their elevation profile and riders' ratings. With an account any route or ride can be saved, shown again on the map, downloaded as GPX or deleted. The interface is in Bulgarian, with English as a second language.
+Click the map for the start and the end; the route, its statistics, the elevation profile and a GPX download appear on the left. The second tab plans a ride of a chosen length (A→B, there and back via a stop, or a loop) with up to three alternatives to pick from. The catalogue tab lists preset routes (filters: difficulty, length, near me) with their elevation profile and riders' ratings. With an account any route or ride can be saved, shown again on the map, downloaded as GPX or deleted. Reported obstacles appear on the map (red: confirmed, routes go around them; amber: waiting for confirmation); signed-in riders report new ones by clicking the map and vote on others' reports ("still there" / "gone"), and moderators approve or reject reports in their queue. The interface is in Bulgarian, with English as a second language.
 
 ## REST API (main endpoints)
 
@@ -221,9 +221,12 @@ Click the map for the start and the end; the route, its statistics, the elevatio
 | `POST /api/auth/register`, `/api/auth/login` | Sign up and sign in (JWT) |
 | `GET /api/auth/me` | The signed-in user |
 | `GET \| POST \| DELETE /api/saved-routes` | The user's saved routes |
-| `GET /api/obstacles?bbox=` | Obstacles in the visible map area |
-| `POST /api/obstacles`, `/api/obstacles/{id}/confirm` | Report and confirm an obstacle |
-| `PATCH /api/obstacles/{id}` | Approve or close a report (moderator) |
+| `GET /api/obstacles?bbox=&status=` | Obstacles in the visible map area (default: waiting and confirmed) |
+| `GET /api/obstacles/{id}` | One obstacle report with its votes |
+| `POST /api/obstacles` | Report an obstacle (signed-in user, at most 5 an hour) |
+| `POST /api/obstacles/{id}/confirm` | Vote on someone else's report: still there or gone |
+| `GET /api/obstacles/queue` | Reports waiting for a decision (moderator) |
+| `PATCH /api/obstacles/{id}` | Approve, reject or close a report (moderator) |
 
 ## Roadmap
 
@@ -246,6 +249,9 @@ Click the map for the start and the end; the route, its statistics, the elevatio
   - [x] catalogue API ("near me" with PostGIS), ratings, catalogue and detail pages
   - [ ] the real routes and calibrated difficulty
 - [ ] 6. Obstacles, confirmations, moderator panel
+  - [x] reports, votes, moderation; routes and trips go around confirmed obstacles
+  - [x] obstacle layer, report form and moderator queue in the web client
+  - [ ] photos with reports
 - [ ] 7. CI/CD and cloud (VM with Docker Compose), then k3s and monitoring
 - [ ] 8. Mobile app, then GPS navigation
 
