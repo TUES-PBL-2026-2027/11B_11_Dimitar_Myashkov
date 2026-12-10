@@ -167,7 +167,8 @@ It fails (exit code 4) if any route uses stairs, and lists long detours and stai
 Needs Docker for the database. Choose local passwords first: copy `infra/.env.example` to `infra/.env` and fill it in.
 
 ```bash
-# everything in Docker: database, object storage (graph.bin), API on http://localhost:8080
+# everything in Docker: database, object storage (graph.bin), API on http://localhost:8080,
+# web client on http://localhost:3000
 docker compose -f infra/docker-compose.yml up -d --build
 curl "http://localhost:8080/api/route?from=42.6977,23.3219&to=42.6680,23.3060"
 
@@ -183,12 +184,19 @@ docker compose -f infra/docker-compose.yml up -d --force-recreate graph-fetch ap
 
 The API description (OpenAPI) is at `http://localhost:8080/swagger-ui.html`. The API is ready (`/actuator/health/readiness`) once the road graph is in memory, about 10 s after start.
 
-### Planned
+### Web client
+
+Needs Node.js 22. The development server passes `/api` on to the API on port 8080 (Docker or `java -jar`):
 
 ```bash
-# web client, locally
-cd web && npm install && npm run dev
+cd web
+npm install
+npm run dev        # http://localhost:5173
+npm test           # unit tests (Vitest)
+npm run build      # type check + production build in web/dist
 ```
+
+Click the map for the start and the end; the route, its statistics, the elevation profile and a GPX download appear on the left. The interface is in Bulgarian, with English as a second language.
 
 ## REST API (main endpoints)
 
@@ -219,7 +227,9 @@ cd web && npm install && npm run dev
   - [x] E/R model and schema ([docs/database.md](docs/database.md))
   - [x] Spring Boot API: routes, GPX, trips, sign-up and sign-in (JWT)
   - [x] Docker Compose: database, object storage, API, importer
-- [ ] 4. Web client: map, route, stats, elevation profile
+- [ ] 4. **Web client**: map, route, stats, elevation profile
+  - [x] A→B on the map: profiles, strict mode, stats, elevation chart, GPX; Bulgarian / English
+  - [ ] address search, trips, accounts and saved routes
 - [ ] 5. Preset routes, difficulty, filters, ratings
 - [ ] 6. Obstacles, confirmations, moderator panel
 - [ ] 7. CI/CD and cloud (VM with Docker Compose), then k3s and monitoring

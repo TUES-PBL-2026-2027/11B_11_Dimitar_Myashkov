@@ -42,7 +42,7 @@ Root `pom.xml` is the Maven parent of all Java modules (Java 25 target, JUnit 6)
 core/       Plain Java library, no frameworks: graph, graph.bin format, profiles, A*, Route, difficulty
 backend/    Spring Boot 4 – REST API; depends on core (Spring Boot 3.5 is out of OSS support since June 2026)
 importer/   Java batch job: OSM .osm.pbf (osmpbf) + FABDEM elevation (own GeoTIFF reader) → graph.bin; depends on core
-web/        React + TypeScript (Vite), MapLibre GL JS, Chart.js
+web/        React + TypeScript (Vite), MapLibre GL JS, Chart.js; texts in src/i18n.ts (BG + EN)
 mobile/     React Native (Expo) + MapLibre React Native
 infra/      docker-compose.yml, k8s manifests, GitHub Actions workflows
 docs/       idea document, diagrams, API description
@@ -163,14 +163,15 @@ Markers: `[Claude]` Claude does it · `[YOU]` Dimitar must do it (Claude gives i
 - [ ] [YOU] Review the `feature/backend` branch and the provisional choices above; Claude merges it into `main` once approved
 
 ### Stage 4 – Web client (branch `feature/web`)
-- [ ] [ASK] UI language (Bulgarian, English, or both) and address search provider (Nominatim with its 1 request/s limit vs. Photon)
-- [ ] [Claude] `web/`: Vite + React + TypeScript, typed API client
-- [ ] [Claude] MapLibre map with OpenFreeMap tiles and OSM / FABDEM / Copernicus attribution
-- [ ] [Claude] Pick A and B by click or address search; profile selector; strict-mode toggle
-- [ ] [Claude] Draw the route; stats panel; elevation chart (Chart.js); GPX download
+- [ ] [ASK] UI language (Bulgarian, English, or both) and address search provider (Nominatim with its 1 request/s limit vs. Photon) → **provisional, awaiting Dimitar:** both languages (all texts in `web/src/i18n.ts`, Bulgarian default, switch in the header); no address search yet (Photon recommended: made for search-as-you-type, Nominatim's policy forbids it)
+- [ ] [ASK] Shown riding time assumes 15 km/h (`web/src/format.ts`); the idea document lists "expected time" but no speed
+- [x] [Claude] `web/`: Vite 8 + React 19 + TypeScript 7, typed API client, Vitest unit tests (7)
+- [x] [Claude] MapLibre map with OpenFreeMap tiles and OSM / FABDEM / Copernicus attribution
+- [ ] [Claude] Pick A and B by click or address search; profile selector; strict-mode toggle → click, drag and swap done; address search waits for the provider decision
+- [x] [Claude] Draw the route; stats panel; elevation chart (Chart.js); GPX download
 - [ ] [Claude] Trip mode: target km, optional stop, hilliness; show the alternatives side by side
 - [ ] [Claude] Sign up / login screens, saved routes
-- [ ] [Claude] `frontend` Dockerfile (nginx) and Compose service
+- [x] [Claude] `frontend` Dockerfile (nginx) and Compose service (`/api` proxied to the API, so one origin; port `WEB_PORT`, default 3000). Checked in Brave against the Docker stack
 - [ ] [YOU] Use it on a computer and on your phone's browser; send UX feedback
 - **Done when:** the whole A→B flow works in the browser against the Docker Compose backend
 
@@ -246,6 +247,8 @@ java -jar backend/target/veloroute-backend.jar                # profile "local":
 docker compose -f infra/docker-compose.yml --profile import run --rm graph-upload   # import in Docker → MinIO
 docker compose -f infra/docker-compose.yml up -d --force-recreate graph-fetch api   # reload the new graph
 ```
+
+Web client (from `web/`, Node.js 22): `npm install`, `npm run dev` (http://localhost:5173, `/api` → `VELOROUTE_API`, default http://localhost:8080), `npm test`, `npm run build`. In Docker it is the `frontend` service on http://localhost:3000.
 
 API description: `http://localhost:8080/swagger-ui.html`. Health: `/actuator/health/liveness`, `/actuator/health/readiness`.
 
