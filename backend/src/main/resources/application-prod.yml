@@ -1,0 +1,17 @@
+# Docker Compose and the cloud. Every secret comes from the environment; nothing has a default.
+spring:
+  datasource:
+    url: ${VELOROUTE_DB_URL}
+    username: ${VELOROUTE_DB_USER}
+    password: ${VELOROUTE_DB_PASSWORD}
+
+veloroute:
+  graph:
+    path: ${VELOROUTE_GRAPH_PATH:/data/graph.bin}
+  jwt:
+    secret: ${VELOROUTE_JWT_SECRET}
+
+management:
+  endpoint:
+    health:
+      show-details: never

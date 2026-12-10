@@ -1,0 +1,57 @@
+# VeloRoute API. Profiles: "local" (default, for development) and "prod" (Docker / cloud).
+spring:
+  application:
+    name: veloroute-api
+  profiles:
+    default: local
+  datasource:
+    url: ${VELOROUTE_DB_URL:jdbc:postgresql://localhost:5432/veloroute}
+    username: ${VELOROUTE_DB_USER:veloroute}
+    password: ${VELOROUTE_DB_PASSWORD:}
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate   # the schema comes from Flyway only; Hibernate only checks the mapping
+  flyway:
+    locations: classpath:db/migration
+  mvc:
+    problemdetails:
+      enabled: true
+  threads:
+    virtual:
+      enabled: true
+
+veloroute:
+  graph:
+    path: ${VELOROUTE_GRAPH_PATH:data/graph.bin}
+  jwt:
+    secret: ${VELOROUTE_JWT_SECRET:}
+    lifetime: 24h
+  cors:
+    allowed-origins: ${VELOROUTE_CORS_ORIGINS:}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      group:
+        # Ready to serve only when the database answers and the road graph is in memory.
+        readiness:
+          include: readinessState,db,graph
+  info:
+    env:
+      enabled: true
+
+info:
+  app:
+    name: VeloRoute
+    attribution: "© OpenStreetMap contributors (ODbL); FABDEM V1-2 (CC BY-NC-SA 4.0)"
+
+springdoc:
+  swagger-ui:
+    path: /swagger-ui.html

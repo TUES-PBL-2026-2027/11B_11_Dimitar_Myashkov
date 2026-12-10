@@ -1,0 +1,19 @@
+# Development on your own computer: database and storage from infra/docker-compose.yml, graph from
+# data/graph.bin. Passwords are read from infra/.env, the same file Docker Compose uses.
+spring:
+  config:
+    import: optional:file:infra/.env[.properties]
+  datasource:
+    password: ${VELOROUTE_DB_PASSWORD:${POSTGRES_PASSWORD:}}
+
+veloroute:
+  jwt:
+    # Only for local development. Production must set VELOROUTE_JWT_SECRET (the "prod" profile has no default).
+    secret: ${VELOROUTE_JWT_SECRET:local-development-secret-not-for-production}
+  cors:
+    allowed-origins: ${VELOROUTE_CORS_ORIGINS:http://localhost:5173}
+
+management:
+  endpoint:
+    health:
+      show-details: always
