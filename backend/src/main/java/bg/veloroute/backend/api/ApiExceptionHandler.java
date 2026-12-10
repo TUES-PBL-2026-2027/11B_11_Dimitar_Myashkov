@@ -4,6 +4,7 @@ import bg.veloroute.backend.auth.EmailTakenException;
 import bg.veloroute.backend.auth.InvalidLoginException;
 import bg.veloroute.backend.auth.UsernameTakenException;
 import bg.veloroute.backend.graph.GraphNotReadyException;
+import bg.veloroute.backend.obstacle.ObstacleExceptions;
 import bg.veloroute.backend.preset.PresetNotFoundException;
 import bg.veloroute.backend.routing.NoRouteException;
 import bg.veloroute.backend.routing.OutsideMapException;
@@ -65,10 +66,32 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
         return problem;
     }
 
-    @ExceptionHandler({SavedRouteNotFoundException.class, PresetNotFoundException.class})
+    @ExceptionHandler({SavedRouteNotFoundException.class, PresetNotFoundException.class,
+            ObstacleExceptions.NotFound.class})
     ProblemDetail notFound(RuntimeException e) {
         ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.NOT_FOUND, e.getMessage());
         problem.setTitle("Not found");
+        return problem;
+    }
+
+    @ExceptionHandler(ObstacleExceptions.TooManyReports.class)
+    ProblemDetail tooMany(ObstacleExceptions.TooManyReports e) {
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.TOO_MANY_REQUESTS, e.getMessage());
+        problem.setTitle("Too many reports");
+        return problem;
+    }
+
+    @ExceptionHandler(ObstacleExceptions.Conflict.class)
+    ProblemDetail conflict(ObstacleExceptions.Conflict e) {
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, e.getMessage());
+        problem.setTitle("Not possible now");
+        return problem;
+    }
+
+    @ExceptionHandler(ObstacleExceptions.NotModerator.class)
+    ProblemDetail notModerator(ObstacleExceptions.NotModerator e) {
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.FORBIDDEN, e.getMessage());
+        problem.setTitle("Moderators only");
         return problem;
     }
 

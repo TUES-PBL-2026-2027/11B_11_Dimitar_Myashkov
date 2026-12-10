@@ -2,28 +2,34 @@ package bg.veloroute.backend.routing;
 
 import bg.veloroute.backend.graph.GraphService;
 import bg.veloroute.backend.graph.RoadNetwork;
+import bg.veloroute.core.obstacle.Obstacle;
 import bg.veloroute.core.profile.RoutingProfile;
 import bg.veloroute.core.routing.Route;
 import bg.veloroute.core.routing.Trip;
 import org.springframework.stereotype.Service;
 
 import java.util.List;
+import java.util.Objects;
+import java.util.stream.Stream;
 
 /** Routes and trips on the in-memory road graph. */
 @Service
 public class RouteService {
 
     private final GraphService graphService;
+    private final ActiveObstacles obstacles;
 
-    public RouteService(GraphService graphService) {
+    public RouteService(GraphService graphService, ActiveObstacles obstacles) {
         this.graphService = graphService;
+        this.obstacles = obstacles;
     }
 
     public RouteResult route(RouteRequest request) {
         RoadNetwork network = graphService.require();
         requireOnMap(network, request.from(), "Start");
         requireOnMap(network, request.to(), "Destination");
-        RoutingProfile profile = request.bike().profile(request.pushing());
+        RoutingProfile profile = avoidingObstacles(request.bike().profile(request.pushing()),
+                List.of(request.from(), request.to()), 0);
         Route route = network.router()
                 .route(request.from().lat(), request.from().lon(), request.to().lat(), request.to().lon(), profile)
                 .orElseThrow(() -> new NoRouteException(
@@ -41,8 +47,10 @@ public class RouteService {
         if (request.stop() != null) {
             requireOnMap(network, request.stop(), "Stop");
         }
-        RoutingProfile profile = request.bike().profile(request.pushing());
         double targetM = request.km() * 1000;
+        List<LatLon> points = Stream.of(request.from(), request.to(), request.stop()).filter(Objects::nonNull).toList();
+        // A trip can wander about half its length away from its points.
+        RoutingProfile profile = avoidingObstacles(request.bike().profile(request.pushing()), points, targetM / 2);
         var planner = network.tripPlanner();
         LatLon a = request.from();
         List<Trip> trips = switch (request.mode()) {
@@ -57,6 +65,12 @@ public class RouteService {
                     !request.pushing());
         }
         return trips;
+    }
+
+    /** The profile, made to keep clear of the ACTIVE obstacles the route could come near. */
+    private RoutingProfile avoidingObstacles(RoutingProfile profile, List<LatLon> points, double extraM) {
+        List<Obstacle> active = obstacles.around(points, extraM);
+        return active.isEmpty() ? profile : profile.avoiding(active);
     }
 
     private static void requireOnMap(RoadNetwork network, LatLon point, String what) {

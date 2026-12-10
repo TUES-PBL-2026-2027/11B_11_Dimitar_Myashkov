@@ -4,13 +4,18 @@ import bg.veloroute.backend.TestGraphs;
 import bg.veloroute.backend.graph.GraphNotReadyException;
 import bg.veloroute.backend.graph.GraphProperties;
 import bg.veloroute.backend.graph.GraphService;
+import bg.veloroute.core.geo.Geo;
 import bg.veloroute.core.graph.WayType;
+import bg.veloroute.core.obstacle.Obstacle;
+import bg.veloroute.core.obstacle.ObstacleStatus;
+import bg.veloroute.core.obstacle.ObstacleType;
 import bg.veloroute.core.routing.Hilliness;
 import bg.veloroute.core.routing.Trip;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -26,7 +31,7 @@ class RouteServiceTest {
     @BeforeEach
     void setUp() {
         graphService = new GraphService(new GraphProperties(Path.of("unused.bin"), false));
-        service = new RouteService(graphService);
+        service = new RouteService(graphService, ActiveObstacles.NONE);
     }
 
     @Test
@@ -41,6 +46,25 @@ class RouteServiceTest {
         RouteResult result = service.route(request(point(0, 0), point(1, 1), true));
         assertTrue(result.route().edges().stream().noneMatch(e -> e.wayType() == WayType.STEPS));
         assertEquals(2 * TestGraphs.BLOCK_M, result.route().distanceM(), 1);
+    }
+
+    @Test
+    void keepsClearOfActiveObstaclesNearTheRoute() {
+        graphService.use(TestGraphs.grid());
+        double[] middle = TestGraphs.point(0, 2);
+        List<List<LatLon>> asked = new ArrayList<>();
+        RouteService withObstacle = new RouteService(graphService, (points, extraM) -> {
+            asked.add(points);
+            return List.of(new Obstacle(middle[0], middle[1], ObstacleType.CONSTRUCTION, ObstacleStatus.ACTIVE));
+        });
+
+        RouteResult direct = service.route(request(point(0, 0), point(0, 4), true));
+        RouteResult detour = withObstacle.route(request(point(0, 0), point(0, 4), true));
+
+        assertEquals(4 * TestGraphs.BLOCK_M, direct.route().distanceM(), 5);
+        assertEquals(6 * TestGraphs.BLOCK_M, detour.route().distanceM(), 5); // one block up and back down
+        assertTrue(detour.route().nodes().stream().noneMatch(n -> Geo.haversineM(n.lat(), n.lon(), middle[0], middle[1]) < 1));
+        assertEquals(List.of(List.of(point(0, 0), point(0, 4))), asked);
     }
 
     @Test
