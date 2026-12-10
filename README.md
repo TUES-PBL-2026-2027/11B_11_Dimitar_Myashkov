@@ -98,7 +98,8 @@ The road network is **not** stored in the database: it is large, only changes on
 | Backend | Java 25, Spring Boot 4 (Web, Security, Data JPA), Maven |
 | Router | Custom implementation: graph, A\*, profiles |
 | OSM / elevation | osmpbf, FABDEM (own GeoTIFF reader) |
-| Database | PostgreSQL 16 + PostGIS, Hibernate Spatial, Flyway |
+| Database | PostgreSQL 16 + PostGIS, Spring Data JPA, Flyway (Hibernate Spatial once geometry is mapped) |
+| API description | springdoc-openapi (`/swagger-ui.html`) |
 | Web client | React + TypeScript, Vite, MapLibre GL JS, Chart.js |
 | Mobile client | React Native (Expo) + MapLibre React Native |
 | Base map | OpenStreetMap vector tiles (OpenFreeMap) |
@@ -161,20 +162,30 @@ java -jar importer/target/veloroute-importer.jar check-stairs --graph data/graph
 
 It fails (exit code 4) if any route uses stairs, and lists long detours and stairs that are the only way into an area, with a `stairs-report.geojson` to inspect on geojson.io.
 
-### Planned
+### Backend (REST API)
 
-These commands will work once the corresponding parts exist. They will also need Docker, Docker Compose and Node.js.
+Needs Docker for the database. Choose local passwords first: copy `infra/.env.example` to `infra/.env` and fill it in.
 
 ```bash
-# whole project (frontend, api, db, minio, monitoring)
-docker compose -f infra/docker-compose.yml up
+# everything in Docker: database, object storage (graph.bin), API on http://localhost:8080
+docker compose -f infra/docker-compose.yml up -d --build
+curl "http://localhost:8080/api/route?from=42.6977,23.3219&to=42.6680,23.3060"
 
-# build the graph for Sofia
-docker compose -f infra/docker-compose.yml run --rm importer
+# or: only the database in Docker, the API from the repository (profile "local": reads
+# infra/.env for the passwords and data/graph.bin for the map)
+docker compose -f infra/docker-compose.yml up -d db
+./mvnw package -DskipTests && java -jar backend/target/veloroute-backend.jar
 
-# backend only, locally
-./mvnw -pl backend spring-boot:run
+# rebuild graph.bin inside Docker from data/ and store it, then reload the API
+docker compose -f infra/docker-compose.yml --profile import run --rm graph-upload
+docker compose -f infra/docker-compose.yml up -d --force-recreate graph-fetch api
+```
 
+The API description (OpenAPI) is at `http://localhost:8080/swagger-ui.html`. The API is ready (`/actuator/health/readiness`) once the road graph is in memory, about 10 s after start.
+
+### Planned
+
+```bash
 # web client, locally
 cd web && npm install && npm run dev
 ```
@@ -183,12 +194,14 @@ cd web && npm install && npm run dev
 
 | Endpoint | Action |
 |---|---|
-| `GET /api/route?from=&to=&profile=` | Route (GeoJSON + stats + elevation profile) |
-| `GET /api/route/gpx?from=&to=&profile=` | The same route as GPX |
+| `GET /api/route?from=&to=&profile=&pushing=` | Route (GeoJSON + stats + elevation profile) |
+| `GET /api/route/gpx?from=&to=&profile=&pushing=` | The same route as GPX |
+| `GET /api/trip?from=&to=\|stop=&km=&hills=` | Up to 3 trips of about `km` (A→B, round trip via a stop, or loop) |
 | `GET /api/presets?difficulty=&maxKm=&near=` | Preset routes with filters |
 | `GET /api/presets/{id}` | Preset route details and ratings |
 | `POST /api/presets/{id}/ratings` | Rating and comment (signed-in user) |
 | `POST /api/auth/register`, `/api/auth/login` | Sign up and sign in (JWT) |
+| `GET /api/auth/me` | The signed-in user |
 | `GET \| POST \| DELETE /api/saved-routes` | The user's saved routes |
 | `GET /api/obstacles?bbox=` | Obstacles in the visible map area |
 | `POST /api/obstacles`, `/api/obstacles/{id}/confirm` | Report and confirm an obstacle |
@@ -197,12 +210,15 @@ cd web && npm install && npm run dev
 ## Roadmap
 
 - [x] 1. **Idea and planning** – document, diagrams, repository
-- [ ] 2. **Routing core and import** ← *now*
+- [x] 2. **Routing core and import**
   - [x] graph, bike profiles, A\*, route statistics, GPX/GeoJSON, difficulty (`core/`)
   - [x] OSM + elevation importer for Sofia, routing from the console
   - [x] better elevation data (FABDEM) and smoothing
-  - [ ] testing on real trips
-- [ ] 3. REST API, PostgreSQL schema, Docker Compose
+  - [x] trips of a chosen length; stairs check; first real test trips
+- [ ] 3. **REST API, PostgreSQL schema, Docker Compose** ← *now*
+  - [x] E/R model and schema ([docs/database.md](docs/database.md))
+  - [x] Spring Boot API: routes, GPX, trips, sign-up and sign-in (JWT)
+  - [x] Docker Compose: database, object storage, API, importer
 - [ ] 4. Web client: map, route, stats, elevation profile
 - [ ] 5. Preset routes, difficulty, filters, ratings
 - [ ] 6. Obstacles, confirmations, moderator panel

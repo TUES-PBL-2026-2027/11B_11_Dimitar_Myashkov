@@ -6,7 +6,7 @@ Guidance for Claude Code when working in this repository.
 
 **VeloRoute** – a bicycle router for Sofia that never routes over stairs (`highway=steps`), bike-forbidden ways or user-reported obstacles, plus a catalogue of preset leisure routes rated by difficulty. School PBL project (TUES, 11th grade) graded across four subjects: РС (software dev), ООП (OOP), БД (databases), ВОТ (virtualization/cloud). The design source of truth is the project idea document (`docs/`, Bulgarian) and the README.
 
-**Current stage: 2 – routing core and importer** (see the Work plan below). `core/` exists and is tested; the importer, backend and clients do not exist yet. When adding code, follow the structure below rather than inventing a new one.
+**Current stage: 3 – backend and database** (see the Work plan below). `core/`, `importer/` and `backend/` exist and are tested; the web and mobile clients do not exist yet. When adding code, follow the structure below rather than inventing a new one.
 
 ## Working agreement (read first)
 
@@ -118,7 +118,7 @@ Markers: `[Claude]` Claude does it · `[YOU]` Dimitar must do it (Claude gives i
 
 ### Stage 2 – Routing core and importer (branch `feature/routing-core`)
 - [x] [Claude] `core/`: graph, profiles, A*, Route, difficulty, `graph.bin`, 66 tests
-- [ ] [YOU] Review and merge the `feature/routing-core` PR
+- [x] [YOU] Review and merge the `feature/routing-core` PR → merged into `main` by Claude with Dimitar's permission (no PR: the GitHub CLI `gh` is not installed)
 - [x] [ASK] Libraries for the importer → **osmpbf** (Maven Central) for OSM; **own small GeoTIFF reader** for the DEM (tiled Float32, DEFLATE, predictor 2 for FABDEM / 3 for Copernicus), no GeoTools
 - [x] [ASK] How to cut Sofia → **bounding box inside the importer**: lat 42.55–42.80, lon 23.18–23.48 (Sofia + Vitosha foothills); no osmium
 - [x] [Claude] `importer/` module skeleton with a command-line entry point (`ImporterApp`, runnable `importer/target/veloroute-importer.jar`)
@@ -144,19 +144,22 @@ Markers: `[Claude]` Claude does it · `[YOU]` Dimitar must do it (Claude gives i
 - **Done when:** routes for your test trips avoid stairs, look sensible, and take well under 1 s each
 
 ### Stage 3 – Backend and database (branch `feature/backend`)
-- [ ] [ASK] Exact Spring Boot 4.x version; API docs with springdoc-openapi or not
-- [ ] [Claude] `backend/` module: Spring Boot app, Actuator, config profiles (`local`, `prod`)
-- [ ] [Claude] `infra/docker-compose.yml` with `db` (PostGIS 16) and `minio`, plus `.env.example`
-- [ ] [YOU] Copy `.env.example` to `.env` and choose the local passwords
+- [ ] [ASK] Exact Spring Boot 4.x version; API docs with springdoc-openapi or not → **provisional, awaiting Dimitar:** Spring Boot 4.2.0 (4.0 loses OSS support on 31 Dec 2026), springdoc-openapi 3.2.1 (`/swagger-ui.html`); JWT via Spring Security's resource server (Nimbus, HS256), no extra JWT library
+- [x] [Claude] `backend/` module: Spring Boot app, Actuator (liveness/readiness probes), config profiles (`local` reads `infra/.env`, `prod` takes everything from the environment)
+- [x] [Claude] `infra/docker-compose.yml` with `db` (PostGIS 16) and `minio`, plus `infra/.env.example`
+- [ ] [ASK] MinIO no longer publishes free Docker images (Docker Hub and Quay copies gone since late 2025) → **provisional:** Chainguard's free `chainguard/minio:latest` (only `latest` is free, no health check possible); storage scripts use the AWS CLI so any S3-compatible server works. Alternatives: SeaweedFS, Garage, RustFS
+- [ ] [YOU] Copy `infra/.env.example` to `infra/.env` and choose the local passwords
 - [x] [ASK] E/R model and schema → `docs/database.md` + `docs/schema.sql` (refined from the idea PDF: waypoints table, difficulty inputs, saved trips, integrity rules; checked on PostGIS 16)
 - [ ] [Claude] Flyway `V1__init.sql` from `docs/schema.sql` (show any difference from it before applying)
-- [ ] [Claude] Load `graph.bin` at startup (file locally, MinIO in Docker); readiness check waits for the graph
-- [ ] [Claude] `RouteService`, `GET /api/route`, `GET /api/route/gpx`; "no route" response suggests allowing pushing
-- [ ] [Claude] `GET /api/trip` (A→B with target km, round trip via a stop, loop; hilliness) returning up to 3 alternatives
-- [ ] [Claude] Auth: register and login with JWT, BCrypt passwords, roles USER / MODERATOR
-- [ ] [Claude] Testcontainers tests for repositories, MockMvc tests for controllers
-- [ ] [Claude] Dockerfiles for `api` and `importer`; add both to Compose
+- [x] [Claude] Load `graph.bin` at startup (file locally; in Docker a `graph-fetch` step copies it from MinIO into a volume first – an init container in Kubernetes); readiness check waits for the graph and the per-profile networks (≈ 10 s)
+- [x] [Claude] `RouteService`, `GET /api/route`, `GET /api/route/gpx`; "no route" response suggests allowing pushing; points outside the map → 422
+- [x] [Claude] `GET /api/trip` (A→B with target km, round trip via a stop, loop; hilliness) returning up to 3 alternatives
+- [x] [Claude] Auth: register and login with JWT, BCrypt passwords, roles USER / MODERATOR; `GET /api/auth/me`
+- [x] [Claude] Testcontainers tests for repositories, MockMvc tests for controllers (33 backend tests; Docker-based ones skip without Docker)
+- [x] [Claude] Dockerfiles for `api` and `importer`; add both to Compose (importer + `graph-upload` under the `import` profile). Checked: `docker compose up` → real Sofia routes in 0.17–0.6 s, trips 1–1.8 s
 - **Done when:** `docker compose up` starts db, MinIO and API, and `curl` returns a route as GeoJSON
+
+- [ ] [YOU] Review the `feature/backend` branch and the provisional choices above; Claude merges it into `main` once approved
 
 ### Stage 4 – Web client (branch `feature/web`)
 - [ ] [ASK] UI language (Bulgarian, English, or both) and address search provider (Nominatim with its 1 request/s limit vs. Photon)
@@ -230,7 +233,20 @@ Use the Maven wrapper from the repo root (no global Maven needed; JDK 25+ requir
 ./mvnw -pl core test -Dtest=PathFinderTest   # one test class
 ./mvnw -pl core,importer test                # importer (needs core built in the same run)
 ./mvnw package                               # also builds importer/target/veloroute-importer.jar
+./mvnw -pl core,backend test                 # backend (Testcontainers tests need Docker, else skipped)
 ```
+
+Backend and Docker (from the repo root; secrets in `infra/.env`, copied from `infra/.env.example`):
+
+```bash
+docker compose -f infra/docker-compose.yml up -d --build      # db, MinIO, graph-fetch, API on :8080 (API_PORT)
+docker compose -f infra/docker-compose.yml up -d db           # only the database, for the API from the repo:
+java -jar backend/target/veloroute-backend.jar                # profile "local": infra/.env + data/graph.bin
+docker compose -f infra/docker-compose.yml --profile import run --rm graph-upload   # import in Docker → MinIO
+docker compose -f infra/docker-compose.yml up -d --force-recreate graph-fetch api   # reload the new graph
+```
+
+API description: `http://localhost:8080/swagger-ui.html`. Health: `/actuator/health/liveness`, `/actuator/health/readiness`.
 
 Importer jar (run from the repo root, after downloading the data below):
 
