@@ -155,7 +155,8 @@ Markers: `[Claude]` Claude does it · `[YOU]` Dimitar must do it (Claude gives i
 - [x] [Claude] `RouteService`, `GET /api/route`, `GET /api/route/gpx`; "no route" response suggests allowing pushing; points outside the map → 422
 - [x] [Claude] `GET /api/trip` (A→B with target km, round trip via a stop, loop; hilliness) returning up to 3 alternatives
 - [x] [Claude] Auth: register and login with JWT, BCrypt passwords, roles USER / MODERATOR; `GET /api/auth/me`
-- [x] [Claude] Testcontainers tests for repositories, MockMvc tests for controllers (33 backend tests; Docker-based ones skip without Docker)
+- [x] [Claude] Saved routes API (`GET | POST | DELETE /api/saved-routes`, own routes only; trips keep mode, km, hilliness and stop), mapped with Hibernate Spatial (JTS)
+- [x] [Claude] Testcontainers tests for repositories, MockMvc tests for controllers (39 backend tests; Docker-based ones skip without Docker)
 - [x] [Claude] Dockerfiles for `api` and `importer`; add both to Compose (importer + `graph-upload` under the `import` profile). Checked: `docker compose up` → real Sofia routes in 0.17–0.6 s, trips 1–1.8 s
 - **Done when:** `docker compose up` starts db, MinIO and API, and `curl` returns a route as GeoJSON
 

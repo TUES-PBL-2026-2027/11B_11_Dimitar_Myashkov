@@ -6,6 +6,7 @@ import bg.veloroute.backend.auth.UsernameTakenException;
 import bg.veloroute.backend.graph.GraphNotReadyException;
 import bg.veloroute.backend.routing.NoRouteException;
 import bg.veloroute.backend.routing.OutsideMapException;
+import bg.veloroute.backend.saved.SavedRouteNotFoundException;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
@@ -60,6 +61,13 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
     ProblemDetail taken(RuntimeException e) {
         ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, e.getMessage());
         problem.setTitle("Already registered");
+        return problem;
+    }
+
+    @ExceptionHandler(SavedRouteNotFoundException.class)
+    ProblemDetail notFound(SavedRouteNotFoundException e) {
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.NOT_FOUND, e.getMessage());
+        problem.setTitle("Not found");
         return problem;
     }
 
