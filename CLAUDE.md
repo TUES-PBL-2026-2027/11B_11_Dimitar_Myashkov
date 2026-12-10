@@ -6,7 +6,7 @@ Guidance for Claude Code when working in this repository.
 
 **VeloRoute** – a bicycle router for Sofia that never routes over stairs (`highway=steps`), bike-forbidden ways or user-reported obstacles, plus a catalogue of preset leisure routes rated by difficulty. School PBL project (TUES, 11th grade) graded across four subjects: РС (software dev), ООП (OOP), БД (databases), ВОТ (virtualization/cloud). The design source of truth is the project idea document (`docs/`, Bulgarian) and the README.
 
-**Current stage: 6 – obstacles and moderation** (stages 3–5 wait for Dimitar's review of their provisional choices) (see the Work plan below). `core/`, `importer/`, `backend/` and `web/` exist and are tested; the mobile client does not exist yet. When adding code, follow the structure below rather than inventing a new one.
+**Current stage: 7 – CI/CD and cloud** (stages 3–6 wait for Dimitar's review of their provisional choices; the rest of stage 7 waits for the Kubernetes / cloud provider decision) (see the Work plan below). `core/`, `importer/`, `backend/` and `web/` exist and are tested; the mobile client does not exist yet. When adding code, follow the structure below rather than inventing a new one.
 
 ## Working agreement (read first)
 
@@ -194,9 +194,9 @@ Markers: `[Claude]` Claude does it · `[YOU]` Dimitar must do it (Claude gives i
 - **Done when:** a reported and approved obstacle changes the computed route
 
 ### Stage 7 – CI/CD and cloud (branch `feature/cloud`)
-- [ ] [Claude] GitHub Actions: build and test on every push and PR
+- [x] [Claude] GitHub Actions: build and test on every push and PR (`.github/workflows/ci.yml`: `./mvnw -B verify` with Testcontainers in the runner's Docker, web `npm ci`/test/build; first run on `feature/cloud` green, Java 69 s, web 16 s; the repo is public, so Actions minutes are free)
 - [ ] [YOU] Ask your teacher or org admin to protect `main` (PRs required, CI must pass), if the org allows it
-- [ ] [Claude] Build images and push them to GitHub Container Registry
+- [ ] [Claude] Build images and push them to GitHub Container Registry → written (the `images` job in `ci.yml`: `ghcr.io/<org, lower case>/veloroute-api|frontend|importer`, tags = short commit and `latest`), runs only on pushes to `main`, so it is untested until the first merge; the org may have to allow packages to be created – check the job after merging
 - [ ] [YOU] Verify the GitHub Student Developer Pack; claim the free domain (Name.com or Namecheap) with WHOIS privacy on
 - [ ] [ASK] Domain name, cloud provider and server size (recommended: DigitalOcean, 4 GB, Frankfurt)
 - [ ] [YOU] Activate the DigitalOcean credit, create the server with your SSH key, send Claude the IP
@@ -249,6 +249,8 @@ docker compose -f infra/docker-compose.yml up -d --force-recreate graph-fetch ap
 ```
 
 Web client (from `web/`, Node.js 22): `npm install`, `npm run dev` (http://localhost:5173, `/api` → `VELOROUTE_API`, default http://localhost:8080), `npm test`, `npm run build`. In Docker it is the `frontend` service on http://localhost:3000.
+
+CI: `.github/workflows/ci.yml` runs on every push and PR; results under the repo's Actions tab (or `https://api.github.com/repos/TUES-PBL-2026-2027/11B_11_Dimitar_Myashkov/actions/runs`).
 
 API description: `http://localhost:8080/swagger-ui.html`. Health: `/actuator/health/liveness`, `/actuator/health/readiness`.
 
