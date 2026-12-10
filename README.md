@@ -196,7 +196,7 @@ npm test           # unit tests (Vitest)
 npm run build      # type check + production build in web/dist
 ```
 
-Click the map for the start and the end; the route, its statistics, the elevation profile and a GPX download appear on the left. The second tab plans a ride of a chosen length (A→B, there and back via a stop, or a loop) with up to three alternatives to pick from. The interface is in Bulgarian, with English as a second language.
+Click the map for the start and the end; the route, its statistics, the elevation profile and a GPX download appear on the left. The second tab plans a ride of a chosen length (A→B, there and back via a stop, or a loop) with up to three alternatives to pick from. With an account (sign up in the third tab) any route or ride can be saved, shown again on the map, downloaded as GPX or deleted. The interface is in Bulgarian, with English as a second language.
 
 ## REST API (main endpoints)
 
@@ -230,7 +230,8 @@ Click the map for the start and the end; the route, its statistics, the elevatio
 - [ ] 4. **Web client**: map, route, stats, elevation profile
   - [x] A→B on the map: profiles, strict mode, stats, elevation chart, GPX; Bulgarian / English
   - [x] trips of a chosen length with up to 3 alternatives
-  - [ ] address search, accounts and saved routes
+  - [x] sign-up, sign-in and saved routes
+  - [ ] address search
 - [ ] 5. Preset routes, difficulty, filters, ratings
 - [ ] 6. Obstacles, confirmations, moderator panel
 - [ ] 7. CI/CD and cloud (VM with Docker Compose), then k3s and monitoring

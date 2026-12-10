@@ -1,7 +1,7 @@
 import type { RouteFeature } from './api/types';
 
 /** A route as a GPX 1.1 track, built in the browser (trips have no GPX endpoint). */
-export function toGpx(route: RouteFeature, name: string): string {
+export function toGpx(route: Pick<RouteFeature, 'geometry'>, name: string): string {
   const points = route.geometry.coordinates
     .map(([lon, lat, ele]) => {
       const elevation = ele === undefined ? '' : `<ele>${ele.toFixed(1)}</ele>`;

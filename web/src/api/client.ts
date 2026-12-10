@@ -1,7 +1,22 @@
-import type { LatLon, Problem, RouteFeature, RouteOptions, TripCollection, TripRequest } from './types';
+import type {
+  LatLon,
+  LoginRequest,
+  Problem,
+  RegisterRequest,
+  RouteFeature,
+  RouteOptions,
+  SavedRoute,
+  SaveRequest,
+  Session,
+  TripCollection,
+  TripRequest,
+  User,
+} from './types';
 
 /** Base URL of the API; empty = same origin (Vite proxy in development, nginx in Docker). */
 const API_BASE: string = import.meta.env.VITE_API_URL ?? '';
+
+const GEOJSON = 'application/geo+json, application/json';
 
 /** Thrown for any non-2xx answer; carries the problem details the API sent. */
 export class ApiError extends Error {
@@ -11,6 +26,11 @@ export class ApiError extends Error {
     super(problem.detail ?? problem.title ?? `HTTP ${problem.status}`);
     this.name = 'ApiError';
     this.problem = problem;
+  }
+
+  /** The token is missing, expired or no longer accepted. */
+  get unauthorized(): boolean {
+    return this.problem.status === 401;
   }
 }
 
@@ -35,14 +55,7 @@ export async function fetchRoute(
   signal?: AbortSignal,
   fetchFn: typeof fetch = fetch,
 ): Promise<RouteFeature> {
-  const response = await fetchFn(`${API_BASE}/api/route?${routeQuery(from, to, options)}`, {
-    headers: { Accept: 'application/geo+json, application/json' },
-    signal,
-  });
-  if (!response.ok) {
-    throw new ApiError(await problemOf(response));
-  }
-  return (await response.json()) as RouteFeature;
+  return call<RouteFeature>(`/api/route?${routeQuery(from, to, options)}`, { accept: GEOJSON, signal, fetchFn });
 }
 
 export function tripQuery(trip: TripRequest, options: RouteOptions): string {
@@ -67,19 +80,103 @@ export async function fetchTrip(
   signal?: AbortSignal,
   fetchFn: typeof fetch = fetch,
 ): Promise<TripCollection> {
-  const response = await fetchFn(`${API_BASE}/api/trip?${tripQuery(trip, options)}`, {
-    headers: { Accept: 'application/geo+json, application/json' },
-    signal,
-  });
-  if (!response.ok) {
-    throw new ApiError(await problemOf(response));
-  }
-  return (await response.json()) as TripCollection;
+  return call<TripCollection>(`/api/trip?${tripQuery(trip, options)}`, { accept: GEOJSON, signal, fetchFn });
 }
 
 /** Link that downloads the same route as a GPX file. */
 export function gpxUrl(from: LatLon, to: LatLon, options: RouteOptions): string {
   return `${API_BASE}/api/route/gpx?${routeQuery(from, to, options)}`;
+}
+
+// ---- Accounts ----
+
+export function register(request: RegisterRequest, fetchFn: typeof fetch = fetch): Promise<Session> {
+  return call<Session>('/api/auth/register', { method: 'POST', body: request, fetchFn });
+}
+
+export function login(request: LoginRequest, fetchFn: typeof fetch = fetch): Promise<Session> {
+  return call<Session>('/api/auth/login', { method: 'POST', body: request, fetchFn });
+}
+
+export function fetchMe(token: string, fetchFn: typeof fetch = fetch): Promise<User> {
+  return call<User>('/api/auth/me', { token, fetchFn });
+}
+
+// ---- Saved routes (all need a token) ----
+
+/** Newest first, without their lines. */
+export function listSaved(token: string, signal?: AbortSignal, fetchFn: typeof fetch = fetch): Promise<SavedRoute[]> {
+  return call<SavedRoute[]>('/api/saved-routes', { token, signal, fetchFn });
+}
+
+/** One saved route with its line. */
+export function getSaved(token: string, id: number, signal?: AbortSignal,
+  fetchFn: typeof fetch = fetch): Promise<SavedRoute> {
+  return call<SavedRoute>(`/api/saved-routes/${id}`, { token, signal, fetchFn });
+}
+
+export function saveRoute(token: string, request: SaveRequest, fetchFn: typeof fetch = fetch): Promise<SavedRoute> {
+  return call<SavedRoute>('/api/saved-routes', { method: 'POST', body: request, token, fetchFn });
+}
+
+export async function deleteSaved(token: string, id: number, fetchFn: typeof fetch = fetch): Promise<void> {
+  await call<void>(`/api/saved-routes/${id}`, { method: 'DELETE', token, fetchFn });
+}
+
+/**
+ * The body that saves a route or trip as the API returned it.
+ *
+ * @param stop the stop of a round trip (the API needs it for that mode, and only for it)
+ */
+export function toSaveRequest(route: RouteFeature, name: string, stop: LatLon | null): SaveRequest {
+  const p = route.properties;
+  const trip = p.trip
+    ? {
+        mode: p.trip.mode,
+        km: Math.round(p.trip.targetM / 100) / 10,
+        hills: p.trip.hills,
+        stop: p.trip.mode === 'ROUND_TRIP' && stop ? ([stop.lon, stop.lat] as [number, number]) : null,
+      }
+    : null;
+  return {
+    name: name.trim(),
+    profile: p.profile,
+    pushing: p.pushing,
+    coordinates: route.geometry.coordinates,
+    distanceM: p.distanceM,
+    ascentM: p.ascentM,
+    descentM: p.descentM,
+    trip,
+  };
+}
+
+// ---- Plumbing ----
+
+interface CallOptions {
+  method?: 'GET' | 'POST' | 'DELETE';
+  body?: unknown;
+  token?: string;
+  accept?: string;
+  signal?: AbortSignal;
+  fetchFn?: typeof fetch;
+}
+
+async function call<T>(path: string, options: CallOptions): Promise<T> {
+  const headers: Record<string, string> = { Accept: options.accept ?? 'application/json' };
+  if (options.body !== undefined) headers['Content-Type'] = 'application/json';
+  if (options.token) headers.Authorization = `Bearer ${options.token}`;
+  const fetchFn = options.fetchFn ?? fetch;
+  const response = await fetchFn(`${API_BASE}${path}`, {
+    method: options.method ?? 'GET',
+    headers,
+    body: options.body === undefined ? undefined : JSON.stringify(options.body),
+    signal: options.signal,
+  });
+  if (!response.ok) {
+    throw new ApiError(await problemOf(response));
+  }
+  if (response.status === 204) return undefined as T;
+  return (await response.json()) as T;
 }
 
 async function problemOf(response: Response): Promise<Problem> {

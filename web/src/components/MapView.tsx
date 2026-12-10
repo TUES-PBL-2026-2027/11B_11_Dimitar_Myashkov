@@ -16,6 +16,9 @@ const ATTRIBUTION =
   'Elevation: <a href="https://doi.org/10.5523/bris.s5hqmjcdj8yo2ibzi9b4ew3sn" target="_blank">FABDEM V1-2</a> ' +
   '(CC BY-NC-SA 4.0), derived from Copernicus DEM GLO-30';
 
+/** Only the line of a route is drawn. */
+export type Line = Pick<RouteFeature, 'geometry'>;
+
 interface Props {
   from: LatLon | null;
   /** destination or stop; hidden when null */
@@ -23,20 +26,26 @@ interface Props {
   /** marker colour of the second point: red for a destination, amber for a stop */
   toColor?: string;
   /** routes to draw; the selected one on top, the others faint */
-  routes: RouteFeature[];
+  routes: Line[];
   selected?: number;
+  /** false: clicks do nothing and markers cannot be dragged (a saved route is only shown) */
+  editable?: boolean;
+  /** zoom to this line whenever a different one is given */
+  fitTo?: Line | null;
   onPick: (point: LatLon) => void;
   onMoveFrom: (point: LatLon) => void;
   onMoveTo: (point: LatLon) => void;
 }
 
 /** The map: click to pick points, drag markers to move them, routes drawn on top. */
-export function MapView({ from, to, toColor = '#dc2626', routes, selected = 0, onPick, onMoveFrom, onMoveTo }: Props) {
+export function MapView({
+  from, to, toColor = '#dc2626', routes, selected = 0, editable = true, fitTo = null, onPick, onMoveFrom, onMoveTo,
+}: Props) {
   const container = useRef<HTMLDivElement>(null);
   const map = useRef<maplibregl.Map | null>(null);
   const markers = useRef<{ from?: maplibregl.Marker; to?: maplibregl.Marker }>({});
-  const handlers = useRef({ onPick, onMoveFrom, onMoveTo });
-  handlers.current = { onPick, onMoveFrom, onMoveTo };
+  const handlers = useRef({ onPick, onMoveFrom, onMoveTo, editable });
+  handlers.current = { onPick, onMoveFrom, onMoveTo, editable };
 
   useEffect(() => {
     if (!container.current) return;
@@ -49,7 +58,9 @@ export function MapView({ from, to, toColor = '#dc2626', routes, selected = 0, o
     });
     m.addControl(new maplibregl.NavigationControl({ visualizePitch: false }), 'top-right');
     m.addControl(new maplibregl.ScaleControl({ unit: 'metric' }), 'bottom-left');
-    m.on('click', (e) => handlers.current.onPick({ lat: e.lngLat.lat, lon: e.lngLat.lng }));
+    m.on('click', (e) => {
+      if (handlers.current.editable) handlers.current.onPick({ lat: e.lngLat.lat, lon: e.lngLat.lng });
+    });
     m.on('load', () => {
       m.addSource(ROUTE_SOURCE, { type: 'geojson', data: emptyCollection() });
       m.addLayer({
@@ -95,6 +106,20 @@ export function MapView({ from, to, toColor = '#dc2626', routes, selected = 0, o
   }, [to, toColor]);
 
   useEffect(() => {
+    markers.current.from?.setDraggable(editable);
+    markers.current.to?.setDraggable(editable);
+  }, [editable]);
+
+  useEffect(() => {
+    const m = map.current;
+    const coordinates = fitTo?.geometry.coordinates ?? [];
+    if (!m || coordinates.length < 2) return;
+    const bounds = new maplibregl.LngLatBounds();
+    for (const [lon, lat] of coordinates) bounds.extend([lon, lat]);
+    m.fitBounds(bounds, { padding: 48, maxZoom: 16, duration: 600 });
+  }, [fitTo]);
+
+  useEffect(() => {
     const m = map.current;
     if (!m) return;
     const draw = () => {
@@ -118,7 +143,7 @@ export function MapView({ from, to, toColor = '#dc2626', routes, selected = 0, o
       existing.setLngLat([point.lon, point.lat]);
       return;
     }
-    const marker = new maplibregl.Marker({ color, draggable: true }).setLngLat([point.lon, point.lat]).addTo(m);
+    const marker = new maplibregl.Marker({ color, draggable: handlers.current.editable }).setLngLat([point.lon, point.lat]).addTo(m);
     marker.on('dragend', () => {
       const p = marker.getLngLat();
       onMove({ lat: p.lat, lon: p.lng });
@@ -134,7 +159,7 @@ function emptyCollection(): FeatureCollection {
 }
 
 /** Only the lines go to the map; the selected one is drawn last, on top. */
-function collection(routes: RouteFeature[], selected: number): FeatureCollection {
+function collection(routes: Line[], selected: number): FeatureCollection {
   const features = routes.map((route, index) => ({
     type: 'Feature' as const,
     geometry: route.geometry,

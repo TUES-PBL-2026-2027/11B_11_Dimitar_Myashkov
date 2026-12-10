@@ -1,18 +1,26 @@
-import { useEffect, useRef, useState } from 'react';
-import { ApiError, fetchRoute, fetchTrip, gpxUrl } from './api/client';
-import type { Hills, LatLon, Problem, Profile, RouteFeature, TripKind } from './api/types';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { ApiError, fetchRoute, fetchTrip, gpxUrl, saveRoute, toSaveRequest } from './api/client';
+import type { Hills, LatLon, Position, Problem, Profile, RouteFeature, SavedRoute, Session, TripKind } from './api/types';
+import { AccountForms } from './components/AccountForms';
 import { ElevationChart } from './components/ElevationChart';
 import { MapView } from './components/MapView';
 import { RouteStats } from './components/RouteStats';
+import { SavedDetails } from './components/SavedDetails';
+import { SavedList } from './components/SavedList';
+import { SaveForm } from './components/SaveForm';
 import { TripList } from './components/TripList';
+import { km } from './format';
 import { download, toGpx } from './gpx';
 import { LangContext, translate, type Key, type Lang } from './i18n';
+import { loadSession, storeSession } from './session';
 
 const PROFILES: Profile[] = ['city', 'mountain', 'cargo'];
 const TRIP_KINDS: TripKind[] = ['loop', 'stop', 'to'];
 const HILLS: Hills[] = ['flat', 'some', 'hilly'];
 
-type Mode = 'route' | 'trip';
+type Mode = 'route' | 'trip' | 'saved';
+const MODES: Mode[] = ['route', 'trip', 'saved'];
+const MODE_LABEL: Record<Mode, Key> = { route: 'modeRoute', trip: 'modeTrip', saved: 'modeSaved' };
 
 type Result =
   | { status: 'idle' }
@@ -30,54 +38,112 @@ export function App() {
   const [tripKind, setTripKind] = useState<TripKind>('loop');
   const [tripKm, setTripKm] = useState(10);
   const [hills, setHills] = useState<Hills>('flat');
-  const [result, setResult] = useState<Result>({ status: 'idle' });
+  // Kept apart, so that a look at the saved routes (or signing in to save) keeps the planned rides.
+  const [routeResult, setRouteResult] = useState<Result>({ status: 'idle' });
+  const [tripResult, setTripResult] = useState<Result>({ status: 'idle' });
   const [selected, setSelected] = useState(0);
+  const [session, setSession] = useState<Session | null>(() => loadSession());
+  const [authNote, setAuthNote] = useState<Key | null>(null);
+  const [returnTo, setReturnTo] = useState<Mode | null>(null);
+  const [savedShown, setSavedShown] = useState<SavedRoute | null>(null);
   const tripRequest = useRef<AbortController | null>(null);
   const t = (key: Key) => translate(lang, key);
 
+  const planning = mode !== 'saved';
   const needsSecondPoint = mode === 'route' || tripKind !== 'loop';
   const second = needsSecondPoint ? to : null;
+  const result = mode === 'trip' ? tripResult : routeResult;
 
   useEffect(() => {
     localStorage.setItem('lang', lang);
     document.documentElement.lang = lang;
   }, [lang]);
 
+  useEffect(() => storeSession(session), [session]);
+
   // A→B routes are fetched as soon as both points are known; trips only on "Plan" (they take seconds).
   useEffect(() => {
-    if (mode !== 'route') return;
     if (!from || !to) {
-      setResult({ status: 'idle' });
+      setRouteResult({ status: 'idle' });
       return;
     }
     const controller = new AbortController();
-    setResult({ status: 'loading' });
+    setRouteResult({ status: 'loading' });
     fetchRoute(from, to, { profile, pushing }, controller.signal)
-      .then((route) => setResult({ status: 'done', routes: [route] }))
+      .then((route) => setRouteResult({ status: 'done', routes: [route] }))
       .catch((error: unknown) => {
-        if (!controller.signal.aborted) setResult({ status: 'error', problem: problemOf(error) });
+        if (!controller.signal.aborted) setRouteResult({ status: 'error', problem: problemOf(error) });
       });
     return () => controller.abort();
-  }, [mode, from, to, profile, pushing]);
+  }, [from, to, profile, pushing]);
 
   // Any change to a trip's inputs makes the shown (or still coming) trips outdated.
   useEffect(() => {
     tripRequest.current?.abort();
-    if (mode === 'trip') setResult({ status: 'idle' });
-  }, [mode, from, to, profile, pushing, tripKind, tripKm, hills]);
+    setTripResult({ status: 'idle' });
+  }, [from, to, profile, pushing, tripKind, tripKm, hills]);
 
   function planTrip() {
     if (!from || (needsSecondPoint && !to)) return;
     tripRequest.current?.abort();
     const controller = new AbortController();
     tripRequest.current = controller;
-    setResult({ status: 'loading' });
+    setTripResult({ status: 'loading' });
     setSelected(0);
     fetchTrip({ from, other: second, kind: tripKind, km: tripKm, hills }, { profile, pushing }, controller.signal)
-      .then((trips) => setResult({ status: 'done', routes: trips.features }))
+      .then((trips) => setTripResult({ status: 'done', routes: trips.features }))
       .catch((error: unknown) => {
-        if (!controller.signal.aborted) setResult({ status: 'error', problem: problemOf(error) });
+        if (!controller.signal.aborted) setTripResult({ status: 'error', problem: problemOf(error) });
       });
+  }
+
+  function signedIn(next: Session) {
+    setSession(next);
+    setAuthNote(null);
+    if (returnTo) setMode(returnTo);
+    setReturnTo(null);
+  }
+
+  function signOut(note: Key | null = null) {
+    setSession(null);
+    setSavedShown(null);
+    setAuthNote(note);
+  }
+
+  /** The token was refused (expired, or the server's key changed). */
+  function sessionExpired() {
+    signOut('auth.expired');
+  }
+
+  function askToSignIn() {
+    setReturnTo(mode);
+    setMode('saved');
+  }
+
+  async function save(route: RouteFeature, name: string) {
+    if (!session) return;
+    try {
+      await saveRoute(session.token, toSaveRequest(route, name, mode === 'trip' && tripKind === 'stop' ? to : null));
+    } catch (error) {
+      if (error instanceof ApiError && error.unauthorized) sessionExpired();
+      throw error;
+    }
+  }
+
+  /** A saved A→B route back in the planner, routed again (that brings back the elevation profile). */
+  function openInPlanner(route: SavedRoute) {
+    const line = route.geometry?.coordinates ?? [];
+    if (line.length < 2) return;
+    setFrom(latLon(line[0]));
+    setTo(latLon(line[line.length - 1]));
+    setProfile(route.profile);
+    setPushing(route.pushing);
+    setMode('route');
+  }
+
+  function changeMode(next: Mode) {
+    setReturnTo(null);
+    setMode(next);
   }
 
   function pick(point: LatLon) {
@@ -92,8 +158,15 @@ export function App() {
   }
 
   const routes = result.status === 'done' ? result.routes : [];
-  const shown = routes[Math.min(selected, routes.length - 1)];
+  const shownIndex = mode === 'trip' ? Math.min(selected, routes.length - 1) : 0;
+  const shown = planning ? routes[shownIndex] : undefined;
   const canPlan = from !== null && (!needsSecondPoint || to !== null) && tripKm > 0 && tripKm <= 300;
+  const savedLine = useMemo(() => (savedShown?.geometry ? [{ geometry: savedShown.geometry }] : []), [savedShown]);
+  const savedStart = useMemo(() => ends(savedShown, 0), [savedShown]);
+  const savedEnd = useMemo(() => ends(savedShown, -1), [savedShown]);
+  const defaultName = shown
+    ? `${t(mode === 'trip' ? `tripKind.${tripKind}` : 'routeName.route')} ${km(shown.properties.distanceM, lang)}`
+    : '';
 
   return (
     <LangContext.Provider value={lang}>
@@ -101,20 +174,48 @@ export function App() {
         <aside className="panel">
           <header>
             <h1>VeloRoute</h1>
-            <button type="button" className="link" onClick={() => setLang(lang === 'bg' ? 'en' : 'bg')}>
-              {t('language')}
-            </button>
+            <div className="header-links">
+              {!session && (
+                <button type="button" className="link" onClick={() => changeMode('saved')}>{t('signIn')}</button>
+              )}
+              <button type="button" className="link" onClick={() => setLang(lang === 'bg' ? 'en' : 'bg')}>
+                {t('language')}
+              </button>
+            </div>
           </header>
+          {session && (
+            <div className="account-bar">
+              <span className="user" title={session.user.email}>👤 {session.user.username}</span>
+              <button type="button" className="link" onClick={() => signOut()}>{t('signOut')}</button>
+            </div>
+          )}
           <p className="tagline">{t('tagline')}</p>
 
           <div className="tabs" role="tablist">
-            {(['route', 'trip'] as Mode[]).map((m) => (
+            {MODES.map((m) => (
               <button key={m} type="button" role="tab" aria-selected={mode === m}
-                className={mode === m ? 'tab active' : 'tab'} onClick={() => setMode(m)}>
-                {t(m === 'route' ? 'modeRoute' : 'modeTrip')}
+                className={mode === m ? 'tab active' : 'tab'} onClick={() => changeMode(m)}>
+                {t(MODE_LABEL[m])}
               </button>
             ))}
           </div>
+
+          {mode === 'saved' && (
+            session ? (
+              <>
+                <SavedList token={session.token} lang={lang} shownId={savedShown?.id ?? null}
+                  onShow={setSavedShown} onUnauthorized={sessionExpired} />
+                {savedShown && (
+                  <SavedDetails route={savedShown} lang={lang} onOpenInPlanner={openInPlanner} />
+                )}
+              </>
+            ) : (
+              <AccountForms note={t(authNote ?? 'auth.why')} onSignedIn={signedIn} />
+            )
+          )}
+
+          {planning && (
+          <>
 
           {mode === 'trip' && (
             <label className="field">
@@ -193,6 +294,9 @@ export function App() {
           )}
           {shown && from && (
             <>
+              <SaveForm key={`${mode}-${shownIndex}-${shown.properties.distanceM}-${String(from.lat)}`}
+                defaultName={defaultName} signedIn={session !== null}
+                onSave={(name) => save(shown, name)} onSignIn={askToSignIn} />
               <RouteStats stats={shown.properties} lang={lang} />
               <h2>{t('elevation')}</h2>
               <ElevationChart profile={shown.properties.elevationProfile} />
@@ -209,9 +313,19 @@ export function App() {
               )}
             </>
           )}
+          </>
+          )}
         </aside>
         <main className="map-area">
-          <MapView from={from} to={second} toColor={secondColor(mode, tripKind)} routes={routes} selected={selected}
+          {/* One map for all tabs; on "Saved" it only shows the opened route. */}
+          <MapView
+            from={planning ? from : savedStart}
+            to={planning ? second : savedEnd}
+            toColor={planning ? secondColor(mode, tripKind) : undefined}
+            routes={planning ? routes : savedLine}
+            selected={planning ? shownIndex : 0}
+            editable={planning}
+            fitTo={planning ? null : (savedLine[0] ?? null)}
             onPick={pick} onMoveFrom={setFrom} onMoveTo={setTo} />
         </main>
       </div>
@@ -221,6 +335,17 @@ export function App() {
 
 function secondColor(mode: Mode, kind: TripKind): string {
   return mode === 'trip' && kind === 'stop' ? '#d97706' : '#dc2626';
+}
+
+function latLon(position: Position): LatLon {
+  return { lat: position[1], lon: position[0] };
+}
+
+/** First (index 0) or last (index -1) point of a saved route's line. */
+function ends(route: SavedRoute | null, index: 0 | -1): LatLon | null {
+  const line = route?.geometry?.coordinates ?? [];
+  if (line.length < 2) return null;
+  return latLon(index === 0 ? line[0] : line[line.length - 1]);
 }
 
 function problemOf(error: unknown): Problem | null {

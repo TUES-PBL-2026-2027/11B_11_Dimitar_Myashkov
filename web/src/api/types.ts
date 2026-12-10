@@ -51,6 +51,8 @@ export interface Problem {
   detail?: string;
   /** e.g. "allow pushing" when no strict route exists */
   hint?: string;
+  /** invalid request fields → message (status 400) */
+  errors?: Record<string, string>;
 }
 
 export interface RouteOptions {
@@ -77,4 +79,71 @@ export interface TripCollection {
   targetKm: number;
   hills: Hills;
   features: RouteFeature[];
+}
+
+// Accounts (/api/auth) and saved routes (/api/saved-routes).
+
+export type Role = 'USER' | 'MODERATOR';
+
+export interface User {
+  id: number;
+  username: string;
+  email: string;
+  role: Role;
+}
+
+/** What sign-up and sign-in return; kept in the browser while it is valid. */
+export interface Session {
+  token: string;
+  tokenType: 'Bearer';
+  /** ISO 8601 */
+  expiresAt: string;
+  user: User;
+}
+
+export interface RegisterRequest {
+  username: string;
+  email: string;
+  password: string;
+}
+
+export interface LoginRequest {
+  email: string;
+  password: string;
+}
+
+export type TripMode = TripDetails['mode'];
+
+export interface SavedTrip {
+  mode: TripMode;
+  km: number;
+  hills: Hills;
+  /** [lon, lat] of the stop; only for a round trip */
+  stop?: [number, number] | null;
+}
+
+export interface SaveRequest {
+  name: string;
+  profile: Profile;
+  pushing: boolean;
+  coordinates: Position[];
+  distanceM: number;
+  ascentM: number;
+  descentM: number;
+  trip: SavedTrip | null;
+}
+
+export interface SavedRoute {
+  id: number;
+  name: string;
+  profile: Profile;
+  pushing: boolean;
+  distanceM: number;
+  ascentM: number;
+  descentM: number;
+  trip?: SavedTrip;
+  /** ISO 8601 */
+  createdAt: string;
+  /** only when one route is fetched, not in the list; [lon, lat] */
+  geometry?: { type: 'LineString'; coordinates: Position[] };
 }

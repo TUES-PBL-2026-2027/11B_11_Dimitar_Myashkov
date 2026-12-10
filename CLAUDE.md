@@ -170,7 +170,7 @@ Markers: `[Claude]` Claude does it · `[YOU]` Dimitar must do it (Claude gives i
 - [ ] [Claude] Pick A and B by click or address search; profile selector; strict-mode toggle → click, drag and swap done; address search waits for the provider decision
 - [x] [Claude] Draw the route; stats panel; elevation chart (Chart.js); GPX download
 - [x] [Claude] Trip mode: target km, optional stop, hilliness; show the alternatives side by side (list on the left, the chosen one highlighted on the map, the others faint; GPX of the chosen trip). Checked: 12 km loop → 12.50 / 12.61 / 12.34 km; 6 km home → stop → home → 6.00 / 6.09 / 5.84 km
-- [ ] [Claude] Sign up / login screens, saved routes
+- [x] [Claude] Sign up / login screens, saved routes ("Запазени" tab: list, show on the map, GPX, delete, open an A→B route again in the planner; save under every route and ride; an expired or refused token signs out with a note). The JWT is kept in `localStorage` until it expires → **provisional, awaiting Dimitar** (simple and fine for bearer tokens with no CSRF risk, but readable by any script injected into the page; the alternative is an httpOnly cookie, which changes the auth endpoints). Fixed on the way: the Vite and nginx proxies now pass the browser's `Host` on, otherwise Spring took every POST for a cross-origin request (403) and wrote internal addresses into `Location` headers
 - [x] [Claude] `frontend` Dockerfile (nginx) and Compose service (`/api` proxied to the API, so one origin; port `WEB_PORT`, default 3000). Checked in Brave against the Docker stack
 - [ ] [YOU] Use it on a computer and on your phone's browser; send UX feedback
 - **Done when:** the whole A→B flow works in the browser against the Docker Compose backend

@@ -84,7 +84,7 @@ dd { margin: 0; font-weight: 600; font-variant-numeric: tabular-nums; }
 
 /* Mode tabs */
 .tabs { display: flex; gap: 4px; margin: 4px 0 12px; border-bottom: 1px solid var(--border); }
-.tab { border: none; border-bottom: 3px solid transparent; border-radius: 0; background: none; padding: 6px 4px; margin-right: 8px; }
+.tab { border: none; border-bottom: 3px solid transparent; border-radius: 0; background: none; padding: 6px 2px; margin-right: 6px; white-space: nowrap; }
 .tab.active { border-bottom-color: var(--teal); color: var(--teal); font-weight: 600; }
 
 /* Trips */
@@ -99,3 +99,36 @@ button.primary { background: var(--teal); color: #fff; border-color: var(--teal)
 .trip-title { font-weight: 600; }
 .trip-km { font-weight: 600; font-variant-numeric: tabular-nums; }
 .trip-detail { grid-column: 1 / -1; color: var(--muted); font-size: 0.85rem; }
+
+/* Account and saved routes */
+.header-links { display: flex; gap: 12px; align-items: baseline; font-size: 0.9rem; }
+.account-bar { display: flex; justify-content: flex-end; align-items: baseline; gap: 10px; font-size: 0.85rem; margin-top: 2px; }
+.user { font-weight: 600; max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.account { display: flex; flex-direction: column; }
+.account h2 { margin-top: 4px; }
+.account .field input[aria-invalid='true'] { border-color: #dc2626; }
+.account .error { margin: 4px 0 10px; }
+.rule { font-weight: 400; font-size: 0.8rem; color: var(--muted); }
+.rule.invalid { color: #b91c1c; }
+.switch { text-align: center; }
+.ok { margin: 6px 0 0; color: #166534; font-size: 0.9rem; }
+.save { margin-top: 16px; }
+.save .field { margin-bottom: 0; }
+.save-row { display: flex; gap: 6px; }
+.save-row input { flex: 1; min-width: 0; }
+.save-row button { margin-top: 0; white-space: nowrap; }
+.save .error { margin-top: 8px; }
+.save-signin { margin-top: 16px; width: 100%; }
+button.secondary, .button.secondary { background: #fff; color: var(--teal); border-color: var(--teal); }
+button.danger { color: #b91c1c; }
+.saved { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 6px; }
+.saved-item { border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; display: flex; flex-direction: column; gap: 6px; }
+.saved-item.shown { border-color: var(--teal); background: #f0fdfa; box-shadow: inset 3px 0 0 var(--teal); }
+.saved-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.saved-text strong { overflow-wrap: anywhere; }
+.saved-detail { color: var(--muted); font-size: 0.85rem; }
+.saved-actions { display: flex; gap: 6px; }
+.saved-actions button { padding: 3px 10px; font-size: 0.85rem; }
+.saved-details h2 { overflow-wrap: anywhere; }
+.saved-details .buttons { flex-wrap: wrap; }
+.saved-details .button { margin-top: 14px; }
