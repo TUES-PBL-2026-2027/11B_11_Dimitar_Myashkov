@@ -55,7 +55,7 @@ Web and mobile should share the TypeScript API client/types where practical.
 ## Architecture rules
 
 - **The road graph is not in the database.** The importer builds it from OSM + FABDEM (bare-earth version of Copernicus DEM GLO-30), writes `graph.bin` to object storage (MinIO locally, S3 in the cloud), and the API loads it into memory at startup. Don't propose storing or querying the graph via PostGIS.
-- PostgreSQL 16 + PostGIS holds only: `users`, `saved_routes`, `preset_routes`, `route_ratings`, `obstacles`, `obstacle_confirmations`. Geometry is `LINESTRING` / `POINT` in WGS 84 (SRID 4326) with GiST indexes. Schema changes go through **Flyway migrations only**; never edit an applied migration.
+- PostgreSQL 16 + PostGIS holds only: `users`, `saved_routes`, `preset_routes`, `preset_route_waypoints`, `route_ratings`, `obstacles`, `obstacle_confirmations`. The approved E/R model and schema are `docs/database.md` (Bulgarian, also exported as `docs/database.pdf`) and `docs/schema.sql`; enums are `VARCHAR` + `CHECK` with the Java enum names. Geometry is `LINESTRING` / `POINT` in WGS 84 (SRID 4326) with GiST indexes. Schema changes go through **Flyway migrations only**; never edit an applied migration.
 - The `api` service must stay **stateless** (it runs as multiple replicas). Auth is JWT.
 - Layering in `backend`: controllers → services (`RouteService`, `ObstacleService`) → router / repositories.
 - Scope starts with **Sofia only** (bbox extract), not all of Bulgaria. Keep the graph compact (primitive arrays rather than an object per edge) once performance matters.
@@ -148,7 +148,8 @@ Markers: `[Claude]` Claude does it · `[YOU]` Dimitar must do it (Claude gives i
 - [ ] [Claude] `backend/` module: Spring Boot app, Actuator, config profiles (`local`, `prod`)
 - [ ] [Claude] `infra/docker-compose.yml` with `db` (PostGIS 16) and `minio`, plus `.env.example`
 - [ ] [YOU] Copy `.env.example` to `.env` and choose the local passwords
-- [ ] [ASK] Flyway `V1` schema from the ER diagram (show the SQL before applying)
+- [x] [ASK] E/R model and schema → `docs/database.md` + `docs/schema.sql` (refined from the idea PDF: waypoints table, difficulty inputs, saved trips, integrity rules; checked on PostGIS 16)
+- [ ] [Claude] Flyway `V1__init.sql` from `docs/schema.sql` (show any difference from it before applying)
 - [ ] [Claude] Load `graph.bin` at startup (file locally, MinIO in Docker); readiness check waits for the graph
 - [ ] [Claude] `RouteService`, `GET /api/route`, `GET /api/route/gpx`; "no route" response suggests allowing pushing
 - [ ] [Claude] `GET /api/trip` (A→B with target km, round trip via a stop, loop; hilliness) returning up to 3 alternatives
