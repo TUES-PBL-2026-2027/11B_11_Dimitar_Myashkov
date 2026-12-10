@@ -1,0 +1,22 @@
+{
+  "about": "Presets on the API tests' grid (TestGraphs): 200 m blocks from 42.68,23.31, one block ≈ 0.0018° north, 0.00245° east.",
+  "presets": [
+    {
+      "name": "Grid short",
+      "description": "Five blocks east along the first street.",
+      "area": "Test grid",
+      "waypoints": ["42.68,23.31", "42.68,23.32223"]
+    },
+    {
+      "name": "Grid climb",
+      "area": "Test grid",
+      "profile": "mountain",
+      "waypoints": ["42.68,23.31", "42.70518,23.34426", "42.68,23.34426"]
+    },
+    {
+      "name": "Grid broken",
+      "description": "Its second point is far outside the map: never stored.",
+      "waypoints": ["42.68,23.31", "42.9,23.6"]
+    }
+  ]
+}

@@ -75,6 +75,28 @@ class RouterTest {
     }
 
     @Test
+    void routesThroughEveryPointInOrder() {
+        // There and back: A → B → A, two legs meeting at B.
+        Route route = router.routeVia(List.of(new double[] {lat(0), lon(0)}, new double[] {lat(0), lon(300)},
+                new double[] {lat(0), lon(0)}), new CityProfile(false)).orElseThrow();
+
+        assertEquals(List.of(a, b, a), route.nodes());
+        assertEquals(2 * route.edges().getFirst().lengthM(), route.distanceM(), 1e-6);
+    }
+
+    @Test
+    void aViaPointOnTheSidewalkMakesTheRoutePushThere() {
+        // With pushing allowed the via point snaps to the sidewalk, so the route walks along it.
+        CityProfile city = new CityProfile(true);
+        Route route = router.routeVia(List.of(new double[] {lat(0), lon(0)}, new double[] {lat(10), lon(150)},
+                new double[] {lat(0), lon(300)}), city).orElseThrow();
+
+        assertTrue(route.nodes().contains(sidewalkStart) || route.nodes().contains(sidewalkEnd));
+        assertTrue(route.longestStretchM(city::isPushing) > 0);
+        assertEquals(0, route.longestStretchM(edge -> false));
+    }
+
+    @Test
     void noRouteWhenNothingIsRideable() {
         Graph onlyStairs = Graph.builder().addTwoWay(Edge.between(a, b).wayType(WayType.STEPS).build()).build();
         assertTrue(new Router(onlyStairs).route(lat(0), lon(0), lat(0), lon(300), new CityProfile()).isEmpty());

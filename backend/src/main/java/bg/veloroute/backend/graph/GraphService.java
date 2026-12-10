@@ -5,6 +5,8 @@ import bg.veloroute.core.graph.Graph;
 import bg.veloroute.core.graph.GraphFile;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Service;
@@ -27,12 +29,20 @@ public class GraphService {
     public enum State { LOADING, READY, FAILED }
 
     private final GraphProperties properties;
+    private final ApplicationEventPublisher events;
     private final AtomicReference<RoadNetwork> network = new AtomicReference<>();
     private volatile State state = State.LOADING;
     private volatile String error;
 
-    public GraphService(GraphProperties properties) {
+    @Autowired
+    public GraphService(GraphProperties properties, ApplicationEventPublisher events) {
         this.properties = properties;
+        this.events = events;
+    }
+
+    /** Without listeners: for unit tests. */
+    public GraphService(GraphProperties properties) {
+        this(properties, event -> { });
     }
 
     @EventListener(ApplicationReadyEvent.class)
@@ -54,9 +64,9 @@ public class GraphService {
             Graph graph = GraphFile.read(path);
             RoadNetwork loaded = RoadNetwork.of(graph);
             warmUp(loaded);
-            use(loaded);
             log.info("Road graph loaded from {}: {} nodes, {} edges in {} ms", path, graph.nodeCount(),
                     graph.edgeCount(), (System.nanoTime() - started) / 1_000_000);
+            use(loaded);
         } catch (IOException | RuntimeException e) {
             log.error("Could not load the road graph from {}", path, e);
             fail(e.getMessage());
@@ -76,10 +86,14 @@ public class GraphService {
         use(RoadNetwork.of(graph));
     }
 
-    private synchronized void use(RoadNetwork loaded) {
-        network.set(loaded);
-        error = null;
-        state = State.READY;
+    private void use(RoadNetwork loaded) {
+        synchronized (this) {
+            network.set(loaded);
+            error = null;
+            state = State.READY;
+        }
+        // Outside the lock: listeners (the preset sync) may take seconds and must not block requests.
+        events.publishEvent(new RoadNetworkReady(loaded));
     }
 
     /**

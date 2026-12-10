@@ -115,6 +115,17 @@ public final class Route {
         return shareOfLength(e -> e.surface().isUneven());
     }
 
+    /** Length of the longest run of consecutive edges that all match, e.g. the longest pushing stretch. */
+    public double longestStretchM(Predicate<Edge> condition) {
+        double longest = 0;
+        double current = 0;
+        for (Edge edge : edges) {
+            current = condition.test(edge) ? current + edge.lengthM() : 0;
+            longest = Math.max(longest, current);
+        }
+        return longest;
+    }
+
     public RouteStats stats() {
         return new RouteStats(distanceM(), ascentM(), descentM(), maxGrade(), unevenShare(), bikeInfraShare());
     }

@@ -4,6 +4,7 @@ import bg.veloroute.backend.auth.EmailTakenException;
 import bg.veloroute.backend.auth.InvalidLoginException;
 import bg.veloroute.backend.auth.UsernameTakenException;
 import bg.veloroute.backend.graph.GraphNotReadyException;
+import bg.veloroute.backend.preset.PresetNotFoundException;
 import bg.veloroute.backend.routing.NoRouteException;
 import bg.veloroute.backend.routing.OutsideMapException;
 import bg.veloroute.backend.saved.SavedRouteNotFoundException;
@@ -64,8 +65,8 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
         return problem;
     }
 
-    @ExceptionHandler(SavedRouteNotFoundException.class)
-    ProblemDetail notFound(SavedRouteNotFoundException e) {
+    @ExceptionHandler({SavedRouteNotFoundException.class, PresetNotFoundException.class})
+    ProblemDetail notFound(RuntimeException e) {
         ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.NOT_FOUND, e.getMessage());
         problem.setTitle("Not found");
         return problem;

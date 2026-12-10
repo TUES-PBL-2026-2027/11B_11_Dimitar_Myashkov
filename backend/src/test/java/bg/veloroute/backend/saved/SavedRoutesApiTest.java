@@ -6,8 +6,6 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.MediaType;
 
-import java.util.UUID;
-
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.hasSize;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
@@ -26,8 +24,8 @@ class SavedRoutesApiTest extends ApiTest {
 
     @BeforeEach
     void signUp() throws Exception {
-        ivan = token();
-        maria = token();
+        ivan = newUserToken();
+        maria = newUserToken();
     }
 
     @Test
@@ -122,16 +120,6 @@ class SavedRoutesApiTest extends ApiTest {
         mvc.perform(get("/api/saved-routes")).andExpect(status().isUnauthorized());
         mvc.perform(post("/api/saved-routes").contentType(MediaType.APPLICATION_JSON).content(route("x", "city", LINE, null)))
                 .andExpect(status().isUnauthorized());
-    }
-
-    private String token() throws Exception {
-        String name = "u" + UUID.randomUUID().toString().substring(0, 8);
-        String body = mvc.perform(post("/api/auth/register").contentType(MediaType.APPLICATION_JSON)
-                        .content("""
-                                {"username": "%s", "email": "%s@example.org", "password": "long-enough-password"}"""
-                                .formatted(name, name)))
-                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
-        return JsonPath.read(body, "$.token");
     }
 
     private static String route(String name, String profile, String coordinates, String trip) {

@@ -1,0 +1,4 @@
+{
+  "about": "Preset routes of the catalogue. Each is routed through its waypoints (\"lat,lon\") whenever the API loads a road graph; the line, statistics and difficulty are computed, never written here. Profiles: city, mountain, cargo. A name is the key: renaming makes a new preset, and a removed preset stays in the database (with its ratings) until deleted by hand.",
+  "presets": []
+}
