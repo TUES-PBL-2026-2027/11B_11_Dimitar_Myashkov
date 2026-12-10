@@ -47,6 +47,16 @@ final class ObstacleAwareProfile implements RoutingProfile {
     }
 
     @Override
+    public boolean isPushing(Edge edge) {
+        return delegate.isPushing(edge);
+    }
+
+    @Override
+    public double maxPushM() {
+        return delegate.maxPushM();
+    }
+
+    @Override
     public RoutingProfile withoutObstacles() {
         return delegate.withoutObstacles();
     }

@@ -116,9 +116,10 @@ class StairsCheckTest {
 
     @Test
     void anEndOnFootwaysIsNotRideableInStrictMode() {
+        // a is reached only by a 39 m footway (within the pushing limit) or the stairs.
         Node a = node(1, 0, 0);
         Node b = node(2, 0, 50);
-        Node c = node(3, 100, 25);
+        Node c = node(3, 30, 25);
         Graph graph = Graph.builder()
                 .addTwoWay(Edge.between(a, c).wayType(WayType.FOOTWAY).build())
                 .addTwoWay(Edge.between(c, b).build())

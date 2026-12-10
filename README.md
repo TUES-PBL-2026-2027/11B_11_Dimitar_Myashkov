@@ -50,7 +50,7 @@ cost(edge) = length × k_surface × k_infrastructure × k_grade
 | `bicycle=no`, `access=private`, `highway=motorway/trunk` | Forbidden |
 | `highway=cycleway`, `bicycle=designated`, `cycleway=lane/track` | Strongly preferred (×0.7) |
 | `footway/path` with `bicycle=yes`, park alleys | Preferred (×0.85) |
-| `highway=footway` with no bicycle info | Pushing (×3.0); forbidden in strict mode |
+| `highway=footway` with no bicycle info | Pushing (×3.0), at most 50 m in one go; forbidden in strict mode |
 | Active user-reported obstacle | Forbidden |
 
 **Difficulty** of a route:

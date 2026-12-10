@@ -135,6 +135,14 @@ public final class ImporterApp {
         DifficultyCalculator difficulty = new DifficultyCalculator();
         double score = difficulty.score(route);
         long stairs = route.edges().stream().filter(e -> e.wayType() == WayType.STEPS).count();
+        double pushedM = 0;
+        double longestPushM = 0;
+        double stretchM = 0;
+        for (var edge : route.edges()) {
+            stretchM = profile.isPushing(edge) ? stretchM + edge.lengthM() : 0;
+            pushedM += profile.isPushing(edge) ? edge.lengthM() : 0;
+            longestPushM = Math.max(longestPushM, stretchM);
+        }
         out.printf(Locale.ROOT, """
                         Route (%s), found in %.0f ms
                           distance         %.2f km
@@ -143,12 +151,14 @@ public final class ImporterApp {
                           bike lanes/parks %.0f %%
                           uneven surface   %.0f %%
                           difficulty       %s (score %.1f)
+                          pushing          %.0f m (longest stretch %.0f m)
                           stairs           %d
                           snapped start    %.0f m from the point
                           snapped end      %.0f m from the point
                         """,
                 profile, ms, route.distanceM() / 1000, route.ascentM(), route.descentM(), route.maxGrade(),
-                100 * route.bikeInfraShare(), 100 * route.unevenShare(), difficulty.classify(score), score, stairs,
+                100 * route.bikeInfraShare(), 100 * route.unevenShare(), difficulty.classify(score), score,
+                pushedM, longestPushM, stairs,
                 distance(route.start().lat(), route.start().lon(), from),
                 distance(route.end().lat(), route.end().lon(), to));
 
@@ -183,7 +193,7 @@ public final class ImporterApp {
                                 way around found      %,6d   detour median %.0f m, 90%% %.0f m, over 1 km: %d
                                 only link to an area  %,6d   of them %d to areas with %.0f m of way or more
                                 end not rideable      %,6d
-                                no route (same area)  %,6d
+                                no route in same area %,6d
                             """, name, detours.length, percentile(detours, 0.5), percentile(detours, 0.9),
                     Arrays.stream(detours).filter(d -> d > StairsCheck.FLAG_DETOUR_M).count(),
                     report.of(name, StairsCheck.Outcome.ONLY_LINK).size(),
@@ -194,7 +204,7 @@ public final class ImporterApp {
         }
 
         List<StairsCheck.Result> flagged = report.flagged();
-        if (!flagged.isEmpty()) {
+        if (!flagged.isEmpty() && top > 0) {
             out.printf("Most suspicious (%d of %d flagged):%n", Math.min(top, flagged.size()), flagged.size());
             for (StairsCheck.Result r : flagged.subList(0, Math.min(top, flagged.size()))) {
                 out.printf(Locale.ROOT, "  %-14s %.5f,%.5f → %.5f,%.5f  stairs %4.0f m  %s%n", r.profile(),

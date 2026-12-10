@@ -25,6 +25,8 @@ public abstract class BikeProfile implements RoutingProfile {
     public static final double QUIET_STREET_FACTOR = 1.0;
     public static final double MAJOR_ROAD_FACTOR = 1.6;
     public static final double PUSHING_FACTOR = 3.0;
+    /** The longest stretch of pushing in one go when pushing is allowed. */
+    public static final double MAX_PUSH_M = 50;
 
     /** k_grade = 1 + this × grade% when climbing. */
     public static final double DEFAULT_GRADE_PENALTY_PER_PERCENT = 0.15;
@@ -59,6 +61,16 @@ public abstract class BikeProfile implements RoutingProfile {
         return edge.wayType() == WayType.FOOTWAY
                 && edge.bikeAccess() == BikeAccess.UNKNOWN
                 && !edge.inPark();
+    }
+
+    @Override
+    public final boolean isPushing(Edge edge) {
+        return requiresPushing(edge);
+    }
+
+    @Override
+    public final double maxPushM() {
+        return MAX_PUSH_M;
     }
 
     @Override

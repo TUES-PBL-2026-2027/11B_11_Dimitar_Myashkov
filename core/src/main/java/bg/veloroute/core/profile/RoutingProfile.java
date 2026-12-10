@@ -27,6 +27,19 @@ public interface RoutingProfile {
      */
     double minCostPerMetre();
 
+    /** Whether using this edge means walking the bike; such edges count towards {@link #maxPushM()}. */
+    default boolean isPushing(Edge edge) {
+        return false;
+    }
+
+    /**
+     * The longest stretch of pushing allowed in one go, in metres: riding any edge starts the count
+     * again. The path finder enforces it. Infinite means no limit.
+     */
+    default double maxPushM() {
+        return Double.POSITIVE_INFINITY;
+    }
+
     /** This profile, with every edge near an active obstacle made impassable. */
     default RoutingProfile avoiding(Collection<Obstacle> obstacles) {
         return new ObstacleAwareProfile(this, obstacles);

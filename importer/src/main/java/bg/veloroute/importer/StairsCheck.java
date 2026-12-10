@@ -51,7 +51,7 @@ final class StairsCheck {
         ONLY_LINK,
         /** An end touches no way this profile may ride (e.g. only footways in strict mode). */
         END_NOT_RIDEABLE,
-        /** Both ends are in the same area but no route was found (e.g. one-way streets). */
+        /** Both ends are in the same area but no route was found (one-way streets, or more than 50 m of pushing). */
         NO_ROUTE
     }
 

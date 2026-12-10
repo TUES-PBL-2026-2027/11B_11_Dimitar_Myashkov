@@ -92,10 +92,10 @@ class PathFinderTest {
 
     @Test
     void strictModeAvoidsPushingWhenADetourExists() {
-        // Sidewalk A→B (100 m, push) vs. street detour through C (≈ 340 m).
+        // Sidewalk A→B (40 m, push; within the 50 m limit) vs. street detour through C (≈ 302 m).
         Node start = node(1, 0, 0);
-        Node end = node(2, 0, 100);
-        Node far = node(3, 150, 50);
+        Node end = node(2, 0, 40);
+        Node far = node(3, 150, 20);
         Graph graph = Graph.builder()
                 .addTwoWay(Edge.between(start, end).wayType(WayType.FOOTWAY).build())
                 .addTwoWay(Edge.between(start, far).build())
@@ -104,7 +104,7 @@ class PathFinderTest {
 
         assertEquals(List.of(start, far, end),
                 aStar.findPath(graph, start, end, new CityProfile(false)).orElseThrow().nodes());
-        // Pushing 100 m costs 300, the detour about 316: the normal mode pushes.
+        // Pushing 40 m costs 120, the detour about 302: the normal mode pushes.
         assertEquals(List.of(start, end),
                 aStar.findPath(graph, start, end, new CityProfile(true)).orElseThrow().nodes());
     }
