@@ -1,0 +1,117 @@
+import { useEffect, useRef } from 'react';
+import * as maplibregl from 'maplibre-gl';
+import 'maplibre-gl/dist/maplibre-gl.css';
+import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url';
+import type { FeatureCollection } from 'geojson';
+import type { LatLon, RouteFeature } from '../api/types';
+
+// MapLibre finds its worker next to its own file, which Vite moves; give it the bundled one.
+maplibregl.setWorkerUrl(workerUrl);
+
+/** OpenFreeMap vector tiles (OpenStreetMap data); free, no key. */
+const STYLE_URL = 'https://tiles.openfreemap.org/styles/liberty';
+const SOFIA: [number, number] = [23.3219, 42.6977];
+const ROUTE_SOURCE = 'route';
+const ATTRIBUTION =
+  'Elevation: <a href="https://doi.org/10.5523/bris.s5hqmjcdj8yo2ibzi9b4ew3sn" target="_blank">FABDEM V1-2</a> ' +
+  '(CC BY-NC-SA 4.0), derived from Copernicus DEM GLO-30';
+
+interface Props {
+  from: LatLon | null;
+  to: LatLon | null;
+  route: RouteFeature | null;
+  onPick: (point: LatLon) => void;
+  onMoveFrom: (point: LatLon) => void;
+  onMoveTo: (point: LatLon) => void;
+}
+
+/** The map: click to pick points, drag markers to move them, the route drawn on top. */
+export function MapView({ from, to, route, onPick, onMoveFrom, onMoveTo }: Props) {
+  const container = useRef<HTMLDivElement>(null);
+  const map = useRef<maplibregl.Map | null>(null);
+  const markers = useRef<{ from?: maplibregl.Marker; to?: maplibregl.Marker }>({});
+  const handlers = useRef({ onPick, onMoveFrom, onMoveTo });
+  handlers.current = { onPick, onMoveFrom, onMoveTo };
+
+  useEffect(() => {
+    if (!container.current) return;
+    const m = new maplibregl.Map({
+      container: container.current,
+      style: STYLE_URL,
+      center: SOFIA,
+      zoom: 12.5,
+      attributionControl: { compact: true, customAttribution: ATTRIBUTION },
+    });
+    m.addControl(new maplibregl.NavigationControl({ visualizePitch: false }), 'top-right');
+    m.addControl(new maplibregl.ScaleControl({ unit: 'metric' }), 'bottom-left');
+    m.on('click', (e) => handlers.current.onPick({ lat: e.lngLat.lat, lon: e.lngLat.lng }));
+    m.on('load', () => {
+      m.addSource(ROUTE_SOURCE, { type: 'geojson', data: emptyCollection() });
+      m.addLayer({
+        id: 'route-casing',
+        type: 'line',
+        source: ROUTE_SOURCE,
+        layout: { 'line-join': 'round', 'line-cap': 'round' },
+        paint: { 'line-color': '#ffffff', 'line-width': 9 },
+      });
+      m.addLayer({
+        id: 'route-line',
+        type: 'line',
+        source: ROUTE_SOURCE,
+        layout: { 'line-join': 'round', 'line-cap': 'round' },
+        paint: { 'line-color': '#0f766e', 'line-width': 5 },
+      });
+    });
+    map.current = m;
+    return () => {
+      m.remove();
+      map.current = null;
+    };
+  }, []);
+
+  useEffect(() => {
+    syncMarker('from', from, '#16a34a', (p) => handlers.current.onMoveFrom(p));
+  }, [from]);
+
+  useEffect(() => {
+    syncMarker('to', to, '#dc2626', (p) => handlers.current.onMoveTo(p));
+  }, [to]);
+
+  useEffect(() => {
+    const m = map.current;
+    if (!m) return;
+    const draw = () => {
+      const source = m.getSource(ROUTE_SOURCE) as maplibregl.GeoJSONSource | undefined;
+      source?.setData(route ?? emptyCollection());
+    };
+    if (m.isStyleLoaded()) draw();
+    else m.once('load', draw);
+  }, [route]);
+
+  function syncMarker(which: 'from' | 'to', point: LatLon | null, color: string, onMove: (p: LatLon) => void) {
+    const m = map.current;
+    if (!m) return;
+    const existing = markers.current[which];
+    if (!point) {
+      existing?.remove();
+      markers.current[which] = undefined;
+      return;
+    }
+    if (existing) {
+      existing.setLngLat([point.lon, point.lat]);
+      return;
+    }
+    const marker = new maplibregl.Marker({ color, draggable: true }).setLngLat([point.lon, point.lat]).addTo(m);
+    marker.on('dragend', () => {
+      const p = marker.getLngLat();
+      onMove({ lat: p.lat, lon: p.lng });
+    });
+    markers.current[which] = marker;
+  }
+
+  return <div ref={container} className="map" aria-label="map" />;
+}
+
+function emptyCollection(): FeatureCollection {
+  return { type: 'FeatureCollection', features: [] };
+}

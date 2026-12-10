@@ -1,5 +1,5 @@
 # VeloRoute on one machine. Run from the repository root:
-#   docker compose -f infra/docker-compose.yml up -d          # db, MinIO and the API
+#   docker compose -f infra/docker-compose.yml up -d          # db, MinIO, API and web client (http://localhost:3000)
 #   docker compose -f infra/docker-compose.yml up -d db minio # only the database and storage
 #   docker compose -f infra/docker-compose.yml --profile import run --rm graph-upload
 #                                                             # build graph.bin from data/ and store it
@@ -82,6 +82,18 @@ services:
         condition: service_healthy
       graph-fetch:
         condition: service_completed_successfully
+    restart: unless-stopped
+
+  # The web client (nginx); /api is passed on to the API.
+  frontend:
+    build:
+      context: ..
+      dockerfile: web/Dockerfile
+    image: veloroute-frontend:local
+    ports:
+      - "127.0.0.1:${WEB_PORT:-3000}:80"
+    depends_on:
+      - api
     restart: unless-stopped
 
   # On demand (profile "import"): build graph.bin from data/ (OSM + FABDEM) ...

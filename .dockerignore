@@ -3,7 +3,8 @@
 data/
 docs/
 infra/
-web/
+web/node_modules/
+web/dist/
 mobile/
 .git/
 .github/
