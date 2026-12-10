@@ -7,7 +7,10 @@ import bg.veloroute.core.graph.WayType;
 import bg.veloroute.core.profile.BikeProfile;
 import bg.veloroute.core.profile.Profiles;
 import bg.veloroute.core.routing.Route;
+import bg.veloroute.core.routing.Hilliness;
 import bg.veloroute.core.routing.Router;
+import bg.veloroute.core.routing.Trip;
+import bg.veloroute.core.routing.TripPlanner;
 
 import java.io.IOException;
 import java.io.PrintStream;
@@ -46,6 +49,11 @@ public final class ImporterApp {
                     [--geojson <file>] [--gpx <file>]
                   Finds a route and prints its statistics. Writes route.geojson unless --geojson says otherwise.
                   --strict forbids pushing the bike on footways.
+              trip --graph <graph.bin> --from <lat,lon> [--to <lat,lon> | --stop <lat,lon>] --km <km>
+                   [--hills flat|some|hilly] [--profile city|mountain|cargo] [--strict] [--out <prefix>]
+                  Plans up to 3 trips of about --km kilometres that never use a street or junction twice:
+                  with --to from A to B, with --stop from A to the stop and back, otherwise a loop from A.
+                  Writes <prefix>-1.geojson, <prefix>-2.geojson, ... (default prefix: trip).
               check-stairs --graph <graph.bin> [--report <file.geojson>] [--top <n>]
                   Routes around every flight of stairs (city profile, with and without pushing). Fails
                   (exit code 4) if any route uses stairs; lists detours over 1 km and stairs with no
@@ -74,6 +82,8 @@ public final class ImporterApp {
                 case "build" -> build(Options.parse(args, Set.of("osm", "dem", "out", "bbox"), Set.of()));
                 case "route" -> route(Options.parse(args,
                         Set.of("graph", "from", "to", "profile", "geojson", "gpx"), Set.of("strict")));
+                case "trip" -> trip(Options.parse(args,
+                        Set.of("graph", "from", "to", "stop", "km", "hills", "profile", "out"), Set.of("strict")));
                 case "check-stairs" -> checkStairs(Options.parse(args, Set.of("graph", "report", "top"), Set.of()));
                 case "help", "--help", "-h" -> {
                     out.print(USAGE_TEXT);
@@ -171,6 +181,81 @@ public final class ImporterApp {
             out.println("Wrote " + gpx.get());
         }
         return OK;
+    }
+
+    private int trip(Options options) throws IOException {
+        Path graphFile = options.existingFile("graph");
+        double[] from = parsePoint(options.required("from"));
+        Optional<double[]> to = options.value("to").map(ImporterApp::parsePoint);
+        Optional<double[]> stop = options.value("stop").map(ImporterApp::parsePoint);
+        if (to.isPresent() && stop.isPresent()) {
+            throw new IllegalArgumentException("Use either --to (A to B) or --stop (round trip), not both");
+        }
+        double targetM = parseKm(options.required("km")) * 1000;
+        Hilliness hills = parseHills(options.value("hills").orElse("flat"));
+        boolean strict = options.flag("strict");
+        BikeProfile profile = Profiles.create(options.value("profile").orElse("city"), !strict);
+        String prefix = options.value("out").orElse("trip");
+
+        Graph graph = GraphFile.read(graphFile);
+        Router router = new Router(graph);
+        router.areas(profile);
+        TripPlanner planner = new TripPlanner(graph, router);
+
+        long start = System.nanoTime();
+        String mode;
+        List<Trip> trips;
+        if (to.isPresent()) {
+            mode = "A to B";
+            trips = planner.aToB(from[0], from[1], to.get()[0], to.get()[1], targetM, hills, profile);
+        } else if (stop.isPresent()) {
+            mode = "round trip via the stop";
+            trips = planner.roundTrip(from[0], from[1], stop.get()[0], stop.get()[1], targetM, hills, profile);
+        } else {
+            mode = "loop";
+            trips = planner.loop(from[0], from[1], targetM, hills, profile);
+        }
+        double ms = (System.nanoTime() - start) / 1e6;
+        if (trips.isEmpty()) {
+            out.printf("No %s found for profile %s.%n", mode, profile);
+            return NO_ROUTE;
+        }
+
+        out.printf(Locale.ROOT, "%s, %.1f km wanted, %s, profile %s: %d trip(s) in %.0f ms%n",
+                mode, targetM / 1000, hills.name().toLowerCase(Locale.ROOT).replace('_', ' '), profile,
+                trips.size(), ms);
+        DifficultyCalculator difficulty = new DifficultyCalculator();
+        for (int i = 0; i < trips.size(); i++) {
+            Trip trip = trips.get(i);
+            double score = difficulty.score(trip.route());
+            Path file = Path.of(prefix + "-" + (i + 1) + ".geojson");
+            Files.writeString(file, trip.route().toGeoJson(), StandardCharsets.UTF_8);
+            out.printf(Locale.ROOT, "  %d. %5.2f km (%+.0f %%)  climb +%.0f m (%.0f m/km)  bike lanes/parks %.0f %%  %s  → %s%n",
+                    i + 1, trip.lengthM() / 1000, 100 * trip.lengthError(), trip.route().ascentM(), trip.climbPerKm(),
+                    100 * trip.route().bikeInfraShare(), difficulty.classify(score), file);
+        }
+        return OK;
+    }
+
+    private static double parseKm(String text) {
+        try {
+            double km = Double.parseDouble(text.trim());
+            if (km > 0 && km <= 300) {
+                return km;
+            }
+        } catch (NumberFormatException e) {
+            // fall through
+        }
+        throw new IllegalArgumentException("Expected a distance in km (0–300) but got '" + text + "'");
+    }
+
+    private static Hilliness parseHills(String text) {
+        return switch (text.trim().toLowerCase(Locale.ROOT)) {
+            case "flat" -> Hilliness.FLAT;
+            case "some", "some-hills" -> Hilliness.SOME_HILLS;
+            case "hilly" -> Hilliness.HILLY;
+            default -> throw new IllegalArgumentException("--hills must be flat, some or hilly, not '" + text + "'");
+        };
     }
 
     private int checkStairs(Options options) throws IOException {

@@ -66,7 +66,8 @@ This is the main OOP and algorithm deliverable; keep it clean and well tested.
 
 - `graph/` – `Node`, `Edge` (record + builder; `reversed()` for two-way), `Graph` (immutable, built with `Graph.builder()`; exposes `neighbours(node)` and `nearestNode(lat, lon)` via a spatial grid), `GraphFile` (`graph.bin` read/write). Enums `WayType`, `Surface`, `BikeAccess`, `Barrier` are stored by ordinal in `graph.bin`: append new values only, bump `GraphFile.VERSION` on any reorder.
 - `profile/` – `RoutingProfile` interface (`isTraversable`, `edgeCost`, `minCostPerMetre`, `avoiding(obstacles)`) → abstract `BikeProfile` (Template Method; shared hard rules in a `final isTraversable`) → `CityProfile`, `MountainProfile`, `CargoProfile`. New bike types are new subclasses; the algorithm must not change (Strategy, Open/Closed). `ObstacleAwareProfile` is a Decorator.
-- `routing/` – `PathFinder` → `BestFirstPathFinder` (shared search) → `AStarPathFinder`, `DijkstraPathFinder` (test reference). `Route` holds edges, stats (`RouteStats`), elevation profile, `toGeoJson()`, `toGpx()`.
+- `routing/` – `PathFinder` → `BestFirstPathFinder` (shared search) → `AStarPathFinder`, `DijkstraPathFinder` (test reference). `Route` holds edges, stats (`RouteStats`), elevation profile, `toGeoJson()`, `toGpx()`. `Router` snaps points and routes; `RideableAreas` (connected areas per profile); `TripPlanner` plans trips of a chosen length (A→B, round trip via a stop, loop) as `Trip`s, with `Hilliness`.
+- **Trips never use the same street segment or junction twice** (the only exception: a dead-end stretch at home or the stop, ridden out and back). Keep `TripPlannerTest.noTripEverRepeatsAStreetOrJunction` passing.
 - `difficulty/` – `DifficultyCalculator`, `DifficultyWeights` (all weights in one record), `Difficulty`.
 - `obstacle/` – `Obstacle.blocks(edge)` (within 15 m, ACTIVE only), `ObstacleType`, `ObstacleStatus`.
 - The OSM → graph builder (`GraphBuilder.fromOsm(pbf, dem)`) belongs in `importer/`, not `core/`.
@@ -136,6 +137,9 @@ Markers: `[Claude]` Claude does it · `[YOU]` Dimitar must do it (Claude gives i
 - [ ] [YOU] Open each `route.geojson` on geojson.io and judge it; report wrong turns, missing paths and stairs
 - [ ] [Claude] Fix import and tag-mapping problems found; add each case as a regression test
 - [ ] [ASK] If memory or speed is a problem: switch `Graph` to primitive arrays
+- [x] [ASK] Trips of a chosen length → **all three modes**: A→B with a target distance, A→stop→A round trip (home → shop → home), A→A loop; **never the same street segment or junction twice** (home/stop excepted as ends); hilliness **flat / some hills / hilly** (the easy/medium/hard rating is shown, not chosen); length within ±10 %, up to 3 alternatives
+- [x] [Claude] `TripPlanner` in `core`: via points on an ellipse (A→B, round trip) or a triangle (loop), legs routed with every earlier node forbidden (`NodeExcludingProfile`), candidates scored on length, hilliness and bike-friendliness, distinct alternatives; tests on hand-built grids, incl. a property test that no trip ever repeats a node. A home/stop at the end of a dead-end street rides that stretch out and back (unavoidable); one-way streets are not dead ends
+- [x] [Claude] Console command `trip`; Sofia: metro Г. М. Димитров → УНСС 10 km → 9.64 km; home → metro → home 6 km → 6.09 km; loops 10–15 km within ±6 %; "hilly" from Южен парк picks 14 m/km, "flat" 3 m/km. 108 random trips checked independently: none repeats a street or junction or uses stairs. Planning takes 1.3–2.8 s (worst 5.6 s: legs that turn out impossible search the whole city – cap the search if it matters)
 - **Done when:** routes for your test trips avoid stairs, look sensible, and take well under 1 s each
 
 ### Stage 3 – Backend and database (branch `feature/backend`)
@@ -146,6 +150,7 @@ Markers: `[Claude]` Claude does it · `[YOU]` Dimitar must do it (Claude gives i
 - [ ] [ASK] Flyway `V1` schema from the ER diagram (show the SQL before applying)
 - [ ] [Claude] Load `graph.bin` at startup (file locally, MinIO in Docker); readiness check waits for the graph
 - [ ] [Claude] `RouteService`, `GET /api/route`, `GET /api/route/gpx`; "no route" response suggests allowing pushing
+- [ ] [Claude] `GET /api/trip` (A→B with target km, round trip via a stop, loop; hilliness) returning up to 3 alternatives
 - [ ] [Claude] Auth: register and login with JWT, BCrypt passwords, roles USER / MODERATOR
 - [ ] [Claude] Testcontainers tests for repositories, MockMvc tests for controllers
 - [ ] [Claude] Dockerfiles for `api` and `importer`; add both to Compose
@@ -157,6 +162,7 @@ Markers: `[Claude]` Claude does it · `[YOU]` Dimitar must do it (Claude gives i
 - [ ] [Claude] MapLibre map with OpenFreeMap tiles and OSM / FABDEM / Copernicus attribution
 - [ ] [Claude] Pick A and B by click or address search; profile selector; strict-mode toggle
 - [ ] [Claude] Draw the route; stats panel; elevation chart (Chart.js); GPX download
+- [ ] [Claude] Trip mode: target km, optional stop, hilliness; show the alternatives side by side
 - [ ] [Claude] Sign up / login screens, saved routes
 - [ ] [Claude] `frontend` Dockerfile (nginx) and Compose service
 - [ ] [YOU] Use it on a computer and on your phone's browser; send UX feedback
@@ -231,6 +237,8 @@ java -jar importer/target/veloroute-importer.jar build --osm data/bulgaria-lates
     --dem data/N42E023_FABDEM_V1-2.tif --out data/graph.bin      # ~25 s, area defaults to Sofia
 java -jar importer/target/veloroute-importer.jar route --graph data/graph.bin \
     --from 42.6977,23.3219 --to 42.6680,23.3060 [--profile city|mountain|cargo] [--strict] [--gpx route.gpx]
+java -jar importer/target/veloroute-importer.jar trip --graph data/graph.bin --from 42.6977,23.3219 \
+    [--to lat,lon | --stop lat,lon] --km 10 [--hills flat|some|hilly] [--out trip]   # writes trip-1..3.geojson
 java -jar importer/target/veloroute-importer.jar check-stairs --graph data/graph.bin \
     [--report stairs-report.geojson] [--top 20]      # ~10 s; run after every import
 ```

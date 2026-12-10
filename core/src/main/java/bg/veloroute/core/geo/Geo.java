@@ -24,6 +24,16 @@ public final class Geo {
     }
 
     /**
+     * The point {@code northM} metres north and {@code eastM} metres east of a point, as
+     * {@code {lat, lon}}. A flat approximation, accurate over a few kilometres.
+     */
+    public static double[] offset(double lat, double lon, double northM, double eastM) {
+        return new double[]{
+                lat + northM / METRES_PER_DEGREE,
+                lon + eastM / (METRES_PER_DEGREE * Math.cos(Math.toRadians(lat)))};
+    }
+
+    /**
      * Shortest distance from point P to segment AB, in metres. Uses a local flat projection
      * around P, which is accurate for the short segments of a road graph.
      */

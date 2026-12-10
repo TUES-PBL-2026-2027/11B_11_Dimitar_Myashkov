@@ -118,9 +118,14 @@ abstract class BestFirstPathFinder implements PathFinder {
         return freeEnd ? OVER : -1;
     }
 
-    /** Whether the node has an edge the profile can ride (not just push) on. */
+    /**
+     * Whether the node is on a way the profile can ride (not just push) on. Asked of the plain
+     * profile: per-request exclusions (obstacles, nodes a trip already used) do not turn a street
+     * into a footway.
+     */
     private static boolean hasRideableWay(Graph graph, Node node, RoutingProfile profile) {
-        return graph.neighbours(node).stream().anyMatch(e -> profile.isTraversable(e) && !profile.isPushing(e));
+        RoutingProfile plain = profile.withoutObstacles();
+        return graph.neighbours(node).stream().anyMatch(e -> plain.isTraversable(e) && !plain.isPushing(e));
     }
 
     private static long key(Node node, int push) {

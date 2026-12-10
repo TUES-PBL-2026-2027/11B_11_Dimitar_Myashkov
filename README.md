@@ -24,6 +24,7 @@ VeloRoute uses every way you can ride on and excludes every way you can't.
 | Feature | Priority |
 |---|---|
 | A→B route without stairs (pick points on the map or search by address) | Must-have |
+| Trips of a chosen length: A→B but longer, home → shop → home, or a loop from home; flat / some hills / hilly; never the same street twice | Important |
 | Bike profiles: city, mountain, cargo / trailer; "allow short pushing" option (up to 50 m) | Must-have |
 | Route stats and elevation profile: distance, ascent/descent, max grade, time, % on bike infrastructure | Must-have |
 | Preset routes with automatically calculated difficulty (easy / medium / hard) and filters | Must-have |
@@ -144,6 +145,13 @@ java -jar importer/target/veloroute-importer.jar route --graph data/graph.bin \
 ```
 
 Options for `route`: `--profile city|mountain|cargo`, `--strict` (never push the bike on footways), `--gpx route.gpx`.
+
+To plan a longer ride, give the distance in km; `--to` rides from A to B, `--stop` goes to the stop and back, neither makes a loop:
+
+```bash
+java -jar importer/target/veloroute-importer.jar trip --graph data/graph.bin \
+    --from 42.6977,23.3219 --km 10 --hills flat        # writes trip-1.geojson … trip-3.geojson
+```
 
 After each import, check that routing around every flight of stairs works:
 

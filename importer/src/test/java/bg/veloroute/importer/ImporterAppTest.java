@@ -100,6 +100,30 @@ class ImporterAppTest {
     }
 
     @Test
+    void tripCommandWritesEachAlternative() throws IOException {
+        // The fixture is a 300 m triangle with stairs; ask for an A→B trip of 0.3 km.
+        String prefix = dir.resolve("t").toString();
+
+        int code = run("trip", "--graph", graphFile.toString(), "--from", point(0, 0), "--to", point(0, 300),
+                "--km", "0.3", "--out", prefix);
+
+        String output = out.toString(StandardCharsets.UTF_8);
+        assertEquals(ImporterApp.OK, code, output + err.toString(StandardCharsets.UTF_8));
+        assertTrue(output.contains("A to B"), output);
+        assertTrue(Files.readString(Path.of(prefix + "-1.geojson")).contains("LineString"));
+    }
+
+    @Test
+    void tripCommandRejectsBadOptions() {
+        assertEquals(ImporterApp.USAGE, run("trip", "--graph", graphFile.toString(), "--from", point(0, 0),
+                "--to", point(0, 300), "--stop", point(100, 150), "--km", "5"));
+        assertEquals(ImporterApp.USAGE, run("trip", "--graph", graphFile.toString(), "--from", point(0, 0),
+                "--km", "-2"));
+        assertEquals(ImporterApp.USAGE, run("trip", "--graph", graphFile.toString(), "--from", point(0, 0),
+                "--km", "5", "--hills", "steep"));
+    }
+
+    @Test
     void usageErrorsExplainWhatIsWrong() {
         assertEquals(ImporterApp.USAGE, run());
         assertEquals(ImporterApp.USAGE, run("fly"));
