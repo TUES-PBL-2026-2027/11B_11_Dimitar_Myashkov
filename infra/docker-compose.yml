@@ -1,0 +1,118 @@
+# VeloRoute on one machine. Run from the repository root:
+#   docker compose -f infra/docker-compose.yml up -d          # db, MinIO and the API
+#   docker compose -f infra/docker-compose.yml up -d db minio # only the database and storage
+#   docker compose -f infra/docker-compose.yml --profile import run --rm graph-upload
+#                                                             # build graph.bin from data/ and store it
+# Secrets come from infra/.env (copy infra/.env.example).
+name: veloroute
+
+x-storage-env: &storage-env
+  STORAGE_URL: http://minio:9000
+  AWS_ACCESS_KEY_ID: ${MINIO_ROOT_USER:?set MINIO_ROOT_USER in infra/.env}
+  AWS_SECRET_ACCESS_KEY: ${MINIO_ROOT_PASSWORD:?set MINIO_ROOT_PASSWORD in infra/.env}
+  AWS_DEFAULT_REGION: us-east-1
+  GRAPH_BUCKET: veloroute-graph
+
+services:
+  db:
+    image: postgis/postgis:16-3.4
+    environment:
+      POSTGRES_DB: veloroute
+      POSTGRES_USER: veloroute
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in infra/.env}
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    ports:
+      - "127.0.0.1:5432:5432"   # for running the API from the IDE; only on this computer
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U veloroute -d veloroute"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
+  # S3-compatible object storage. MinIO stopped publishing its free images in 2025; this is
+  # Chainguard's free build of it (only a "latest" tag is free).
+  minio:
+    image: chainguard/minio:latest
+    command: ["server", "/data", "--console-address", ":9001"]
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:?set MINIO_ROOT_USER in infra/.env}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?set MINIO_ROOT_PASSWORD in infra/.env}
+    volumes:
+      - minio-data:/data
+    ports:
+      - "127.0.0.1:9000:9000"   # S3 API
+      - "127.0.0.1:9001:9001"   # web console
+    # The image has no shell or tools for a health check; graph-storage.sh waits for it instead.
+    restart: unless-stopped
+
+  # Copies graph.bin from MinIO into the volume the API reads (an init container in Kubernetes).
+  graph-fetch:
+    image: amazon/aws-cli:2.43.7
+    entrypoint: ["/bin/sh", "/graph-storage.sh", "fetch"]
+    environment: *storage-env
+    volumes:
+      - ./graph-storage.sh:/graph-storage.sh:ro
+      - ../data:/seed:ro
+      - graph:/graph
+    depends_on:
+      minio:
+        condition: service_started
+
+  api:
+    build:
+      context: ..
+      dockerfile: backend/Dockerfile
+    image: veloroute-api:local
+    environment:
+      SPRING_PROFILES_ACTIVE: prod
+      VELOROUTE_DB_URL: jdbc:postgresql://db:5432/veloroute
+      VELOROUTE_DB_USER: veloroute
+      VELOROUTE_DB_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in infra/.env}
+      VELOROUTE_JWT_SECRET: ${VELOROUTE_JWT_SECRET:?set VELOROUTE_JWT_SECRET in infra/.env}
+      VELOROUTE_CORS_ORIGINS: ${VELOROUTE_CORS_ORIGINS:-http://localhost:5173}
+      VELOROUTE_GRAPH_PATH: /data/graph.bin
+    volumes:
+      - graph:/data:ro
+    ports:
+      - "127.0.0.1:${API_PORT:-8080}:8080"
+    depends_on:
+      db:
+        condition: service_healthy
+      graph-fetch:
+        condition: service_completed_successfully
+    restart: unless-stopped
+
+  # On demand (profile "import"): build graph.bin from data/ (OSM + FABDEM) ...
+  importer:
+    profiles: [import]
+    build:
+      context: ..
+      dockerfile: importer/Dockerfile
+    image: veloroute-importer:local
+    volumes:
+      - ../data:/input:ro
+      - graph-build:/output
+
+  # ... and store it in MinIO. Then reload the API:
+  #   docker compose -f infra/docker-compose.yml up -d --force-recreate graph-fetch api
+  graph-upload:
+    profiles: [import]
+    image: amazon/aws-cli:2.43.7
+    entrypoint: ["/bin/sh", "/graph-storage.sh", "upload"]
+    environment: *storage-env
+    volumes:
+      - ./graph-storage.sh:/graph-storage.sh:ro
+      - graph-build:/output:ro
+    depends_on:
+      minio:
+        condition: service_started
+      importer:
+        condition: service_completed_successfully
+
+volumes:
+  db-data:
+  minio-data:
+  graph:
+  graph-build:

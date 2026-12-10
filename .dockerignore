@@ -1,0 +1,16 @@
+# Build context is the repository root; send only what the Dockerfiles need.
+**/target/
+data/
+docs/
+infra/
+web/
+mobile/
+.git/
+.github/
+.playwright-mcp/
+.idea/
+.vscode/
+*.geojson
+*.gpx
+.env
+.env.*
