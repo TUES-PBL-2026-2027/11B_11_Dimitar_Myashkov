@@ -1,5 +1,5 @@
 #!/bin/sh
-# Keeps graph.bin in S3-compatible object storage (MinIO locally; S3 or Spaces in the cloud) and
+# Keeps graph.bin in S3-compatible object storage (RustFS locally; S3 or Spaces in the cloud) and
 # copies it where the API reads it. Runs in the amazon/aws-cli image.
 #   upload: /output/graph.bin (fresh from the importer) → bucket
 #   fetch:  bucket → /graph/graph.bin; seeds the bucket from /seed/graph.bin if it is still empty

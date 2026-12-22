@@ -1,0 +1,16 @@
+# Configuration without secrets.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: veloroute-config
+data:
+  SPRING_PROFILES_ACTIVE: prod
+  VELOROUTE_DB_URL: jdbc:postgresql://db:5432/veloroute
+  VELOROUTE_DB_USER: veloroute
+  VELOROUTE_CORS_ORIGINS: http://localhost:8081
+  VELOROUTE_GRAPH_PATH: /data/graph.bin
+  POSTGRES_DB: veloroute
+  POSTGRES_USER: veloroute
+  STORAGE_URL: http://storage:9000
+  AWS_DEFAULT_REGION: us-east-1
+  GRAPH_BUCKET: veloroute-graph
