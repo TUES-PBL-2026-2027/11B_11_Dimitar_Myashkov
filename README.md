@@ -6,7 +6,7 @@ VeloRoute finds a route from A to B in Sofia that uses the paths between apartme
 
 > School project for РС, ООП, БД and ВОТ · class 11 B, No. 11 · TUES at TU – Sofia · Dimitar Myashkov
 >
-> **Status:** stage 2 – the routing core (`core/`) is written and tested; the importer, API and clients are next.
+> **Status:** the routing core, importer, REST API, database, web client, preset catalogue and obstacle reports work and are tested; CI builds on every push. Next: deployment to a local Kubernetes cluster, then the mobile app.
 
 ---
 
@@ -98,11 +98,12 @@ The road network is **not** stored in the database: it is large, only changes on
 | Backend | Java 25, Spring Boot 4 (Web, Security, Data JPA), Maven |
 | Router | Custom implementation: graph, A\*, profiles |
 | OSM / elevation | osmpbf, FABDEM (own GeoTIFF reader) |
-| Database | PostgreSQL 16 + PostGIS, Hibernate Spatial, Flyway |
+| Database | PostgreSQL 16 + PostGIS, Spring Data JPA, Flyway (Hibernate Spatial once geometry is mapped) |
+| API description | springdoc-openapi (`/swagger-ui.html`) |
 | Web client | React + TypeScript, Vite, MapLibre GL JS, Chart.js |
 | Mobile client | React Native (Expo) + MapLibre React Native |
 | Base map | OpenStreetMap vector tiles (OpenFreeMap) |
-| Infrastructure | Docker, Docker Compose, k3s, MinIO / S3 |
+| Infrastructure | Docker, Docker Compose, Kubernetes (k3d), MinIO / S3 |
 | CI/CD | GitHub Actions, GitHub Container Registry |
 | Tests | JUnit 6, Mockito, Testcontainers |
 | Monitoring | Spring Boot Actuator, Micrometer, Prometheus, Grafana |
@@ -161,52 +162,97 @@ java -jar importer/target/veloroute-importer.jar check-stairs --graph data/graph
 
 It fails (exit code 4) if any route uses stairs, and lists long detours and stairs that are the only way into an area, with a `stairs-report.geojson` to inspect on geojson.io.
 
-### Planned
+### Backend (REST API)
 
-These commands will work once the corresponding parts exist. They will also need Docker, Docker Compose and Node.js.
+Needs Docker for the database. Choose local passwords first: copy `infra/.env.example` to `infra/.env` and fill it in.
 
 ```bash
-# whole project (frontend, api, db, minio, monitoring)
-docker compose -f infra/docker-compose.yml up
+# everything in Docker: database, object storage (graph.bin), API on http://localhost:8080,
+# web client on http://localhost:3000
+docker compose -f infra/docker-compose.yml up -d --build
+curl "http://localhost:8080/api/route?from=42.6977,23.3219&to=42.6680,23.3060"
 
-# build the graph for Sofia
-docker compose -f infra/docker-compose.yml run --rm importer
+# or: only the database in Docker, the API from the repository (profile "local": reads
+# infra/.env for the passwords and data/graph.bin for the map)
+docker compose -f infra/docker-compose.yml up -d db
+./mvnw package -DskipTests && java -jar backend/target/veloroute-backend.jar
 
-# backend only, locally
-./mvnw -pl backend spring-boot:run
-
-# web client, locally
-cd web && npm install && npm run dev
+# rebuild graph.bin inside Docker from data/ and store it, then reload the API
+docker compose -f infra/docker-compose.yml --profile import run --rm graph-upload
+docker compose -f infra/docker-compose.yml up -d --force-recreate graph-fetch api
 ```
+
+The API description (OpenAPI) is at `http://localhost:8080/swagger-ui.html`. The API is ready (`/actuator/health/readiness`) once the road graph is in memory, about 10 s after start.
+
+**Preset routes** (the ones shipped now are samples) are written by hand as waypoints in [`backend/src/main/resources/presets.json`](backend/src/main/resources/presets.json) (another file: `VELOROUTE_PRESETS_SOURCE=file:/path/presets.json`):
+
+```json
+{"name": "Южен парк – Борисова градина", "area": "Център", "profile": "city",
+ "description": "…", "waypoints": ["42.6700,23.3060", "42.6850,23.3190", "42.6870,23.3370"]}
+```
+
+Every time the API loads a road graph it routes each preset through its waypoints (a loop ends where it starts) and stores the line, statistics and difficulty. A preset that cannot be routed is reported in the log and keeps its old version; a preset removed from the file stays in the database with its ratings until deleted by hand.
+
+### Web client
+
+Needs Node.js 22. The development server passes `/api` on to the API on port 8080 (Docker or `java -jar`):
+
+```bash
+cd web
+npm install
+npm run dev        # http://localhost:5173
+npm test           # unit tests (Vitest)
+npm run build      # type check + production build in web/dist
+```
+
+Click the map for the start and the end; the route, its statistics, the elevation profile and a GPX download appear on the left. The second tab plans a ride of a chosen length (A→B, there and back via a stop, or a loop) with up to three alternatives to pick from. The catalogue tab lists preset routes (filters: difficulty, length, near me) with their elevation profile and riders' ratings. With an account any route or ride can be saved, shown again on the map, downloaded as GPX or deleted. Reported obstacles appear on the map (red: confirmed, routes go around them; amber: waiting for confirmation); signed-in riders report new ones by clicking the map and vote on others' reports ("still there" / "gone"), and moderators approve or reject reports in their queue. The interface is in Bulgarian, with English as a second language.
 
 ## REST API (main endpoints)
 
 | Endpoint | Action |
 |---|---|
-| `GET /api/route?from=&to=&profile=` | Route (GeoJSON + stats + elevation profile) |
-| `GET /api/route/gpx?from=&to=&profile=` | The same route as GPX |
-| `GET /api/presets?difficulty=&maxKm=&near=` | Preset routes with filters |
-| `GET /api/presets/{id}` | Preset route details and ratings |
-| `POST /api/presets/{id}/ratings` | Rating and comment (signed-in user) |
+| `GET /api/route?from=&to=&profile=&pushing=` | Route (GeoJSON + stats + elevation profile) |
+| `GET /api/route/gpx?from=&to=&profile=&pushing=` | The same route as GPX |
+| `GET /api/trip?from=&to=\|stop=&km=&hills=` | Up to 3 trips of about `km` (A→B, round trip via a stop, or loop) |
+| `GET /api/presets?difficulty=&minKm=&maxKm=&near=&radiusKm=` | Preset routes with filters, easiest (or nearest) first |
+| `GET /api/presets/{id}` | One preset route: GeoJSON, statistics, elevation profile, average rating |
+| `GET /api/presets/{id}/ratings` | Its ratings and comments |
+| `PUT \| DELETE /api/presets/{id}/rating` | Rate it (1–5 stars, optional comment) or take the rating back (signed-in user) |
 | `POST /api/auth/register`, `/api/auth/login` | Sign up and sign in (JWT) |
+| `GET /api/auth/me` | The signed-in user |
 | `GET \| POST \| DELETE /api/saved-routes` | The user's saved routes |
-| `GET /api/obstacles?bbox=` | Obstacles in the visible map area |
-| `POST /api/obstacles`, `/api/obstacles/{id}/confirm` | Report and confirm an obstacle |
-| `PATCH /api/obstacles/{id}` | Approve or close a report (moderator) |
+| `GET /api/obstacles?bbox=&status=` | Obstacles in the visible map area (default: waiting and confirmed) |
+| `GET /api/obstacles/{id}` | One obstacle report with its votes |
+| `POST /api/obstacles` | Report an obstacle (signed-in user, at most 5 an hour) |
+| `POST /api/obstacles/{id}/confirm` | Vote on someone else's report: still there or gone |
+| `GET /api/obstacles/queue` | Reports waiting for a decision (moderator) |
+| `PATCH /api/obstacles/{id}` | Approve, reject or close a report (moderator) |
 
 ## Roadmap
 
 - [x] 1. **Idea and planning** – document, diagrams, repository
-- [ ] 2. **Routing core and import** ← *now*
+- [x] 2. **Routing core and import**
   - [x] graph, bike profiles, A\*, route statistics, GPX/GeoJSON, difficulty (`core/`)
   - [x] OSM + elevation importer for Sofia, routing from the console
   - [x] better elevation data (FABDEM) and smoothing
-  - [ ] testing on real trips
-- [ ] 3. REST API, PostgreSQL schema, Docker Compose
-- [ ] 4. Web client: map, route, stats, elevation profile
+  - [x] trips of a chosen length; stairs check; first real test trips
+- [x] 3. **REST API, PostgreSQL schema, Docker Compose**
+  - [x] E/R model and schema ([docs/database.md](docs/database.md))
+  - [x] Spring Boot API: routes, GPX, trips, sign-up and sign-in (JWT)
+  - [x] Docker Compose: database, object storage, API, importer
+- [ ] 4. **Web client**: map, route, stats, elevation profile
+  - [x] A→B on the map: profiles, strict mode, stats, elevation chart, GPX; Bulgarian / English
+  - [x] trips of a chosen length with up to 3 alternatives
+  - [x] sign-up, sign-in and saved routes
+  - [ ] address search
 - [ ] 5. Preset routes, difficulty, filters, ratings
+  - [x] catalogue API ("near me" with PostGIS), ratings, catalogue and detail pages
+  - [ ] the real routes and calibrated difficulty
 - [ ] 6. Obstacles, confirmations, moderator panel
-- [ ] 7. CI/CD and cloud (VM with Docker Compose), then k3s and monitoring
+  - [x] reports, votes, moderation; routes and trips go around confirmed obstacles
+  - [x] obstacle layer, report form and moderator queue in the web client
+  - [ ] photos with reports
+- [ ] 7. CI/CD and a local Kubernetes cluster (k3d), then monitoring ← *now*
 - [ ] 8. Mobile app, then GPS navigation
 
 ## Subjects covered
@@ -216,7 +262,7 @@ cd web && npm install && npm run dev
 | **РС** (software development) | Requirements, architecture, REST API, web and mobile clients, tests, Git workflow, documentation |
 | **ООП** (OOP) | Graph and router in Java: interfaces (`RoutingProfile`, `PathFinder`), polymorphism, encapsulation, enums, Strategy and Builder patterns, SOLID |
 | **БД** (databases) | Normalized schema, 1:N and M:N relations, PostGIS and spatial indexes, Flyway migrations |
-| **ВОТ** (virtualization and cloud) | Docker, Docker Compose, k3s, CronJob, object storage, CI/CD, cloud deployment, scaling, monitoring |
+| **ВОТ** (virtualization and cloud) | Docker, Docker Compose, Kubernetes, object storage, CI/CD |
 
 ## Data attribution
 

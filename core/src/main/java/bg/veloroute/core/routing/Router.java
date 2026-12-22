@@ -1,9 +1,12 @@
 package bg.veloroute.core.routing;
 
+import bg.veloroute.core.graph.Edge;
 import bg.veloroute.core.graph.Graph;
 import bg.veloroute.core.graph.Node;
 import bg.veloroute.core.profile.RoutingProfile;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
@@ -56,5 +59,36 @@ public final class Router {
             return Optional.empty();
         }
         return pathFinder.findPath(graph, from.get(), to.get(), profile);
+    }
+
+    /**
+     * The route through the given points in this order, each {@code {lat, lon}}: the cheapest route of
+     * every leg, joined. Empty if a point cannot be snapped or a leg has no route. Unlike trips, legs may
+     * share streets (used for preset routes, which people draw).
+     *
+     * <p>Each point is snapped once, so consecutive legs meet at the same node. The pushing limit is
+     * enforced per leg; check {@link Route#longestStretchM} if it must hold across the points too.
+     */
+    public Optional<Route> routeVia(List<double[]> points, RoutingProfile profile) {
+        if (points.size() < 2) {
+            throw new IllegalArgumentException("At least two points are needed, got " + points.size());
+        }
+        List<Node> nodes = new ArrayList<>(points.size());
+        for (double[] point : points) {
+            Optional<Node> node = snap(point[0], point[1], profile);
+            if (node.isEmpty()) {
+                return Optional.empty();
+            }
+            nodes.add(node.get());
+        }
+        List<Edge> edges = new ArrayList<>();
+        for (int i = 0; i + 1 < nodes.size(); i++) {
+            Optional<Route> leg = pathFinder.findPath(graph, nodes.get(i), nodes.get(i + 1), profile);
+            if (leg.isEmpty()) {
+                return Optional.empty();
+            }
+            edges.addAll(leg.get().edges());
+        }
+        return Optional.of(new Route(nodes.getFirst(), edges));
     }
 }
