@@ -54,7 +54,7 @@ Web and mobile should share the TypeScript API client/types where practical.
 
 ## Architecture rules
 
-- **The road graph is not in the database.** The importer builds it from OSM + FABDEM (bare-earth version of Copernicus DEM GLO-30), writes `graph.bin` to object storage (MinIO locally, S3 in the cloud), and the API loads it into memory at startup. Don't propose storing or querying the graph via PostGIS.
+- **The road graph is not in the database.** The importer builds it from OSM + FABDEM (bare-earth version of Copernicus DEM GLO-30), writes `graph.bin` to object storage (RustFS locally, S3 in the cloud), and the API loads it into memory at startup. Don't propose storing or querying the graph via PostGIS.
 - PostgreSQL 16 + PostGIS holds only: `users`, `saved_routes`, `preset_routes`, `preset_route_waypoints`, `route_ratings`, `obstacles`, `obstacle_confirmations`. The approved E/R model and schema are `docs/database.md` (Bulgarian, also exported as `docs/database.pdf`) and `docs/schema.sql`; enums are `VARCHAR` + `CHECK` with the Java enum names. Geometry is `LINESTRING` / `POINT` in WGS 84 (SRID 4326) with GiST indexes. Schema changes go through **Flyway migrations only**; never edit an applied migration.
 - The `api` service must stay **stateless** (it runs as multiple replicas). Auth is JWT.
 - Layering in `backend`: controllers → services (`RouteService`, `ObstacleService`) → router / repositories.
@@ -101,7 +101,7 @@ Coefficients are initial values to be calibrated; keep them in configuration or 
 
 ## Infrastructure order
 
-Docker Compose is the local development environment; the graded deployment is a **local Kubernetes cluster (k3d)** with automatic deploy from CI (ВОТ requirements, decided 2026-12-22). A cloud VM, domain, HPA autoscaling and Terraform are optional. Containers: `frontend` (nginx + React build), `api`, `importer` (weekly CronJob), `db` (PostGIS with a volume), `minio`, `prometheus`, `grafana`. Use Compose profiles so db / storage / monitoring can run separately. CI: GitHub Actions runs tests → builds images → pushes to GHCR → deploys.
+Docker Compose is the local development environment; the graded deployment is a **local Kubernetes cluster (k3d)** with automatic deploy from CI (ВОТ requirements, decided 2026-12-22). A cloud VM, domain, HPA autoscaling and Terraform are optional. Containers: `frontend` (nginx + React build), `api`, `importer` (weekly CronJob), `db` (PostGIS with a volume), `storage` (RustFS), `prometheus`, `grafana`. Use Compose profiles so db / storage / monitoring can run separately. CI: GitHub Actions runs tests → builds images → pushes to GHCR → deploys.
 
 ## Priorities when scope is tight
 
@@ -197,15 +197,15 @@ Markers: `[Claude]` Claude does it · `[YOU]` Dimitar must do it (Claude gives i
 ### Stage 7 – CI/CD and cloud (branch `feature/cloud`)
 - [x] [Claude] GitHub Actions: build and test on every push and PR (`.github/workflows/ci.yml`: `./mvnw -B verify` with Testcontainers in the runner's Docker, web `npm ci`/test/build; first run on `feature/cloud` green, Java 69 s, web 16 s; the repo is public, so Actions minutes are free)
 - [ ] [YOU] Ask your teacher or org admin to protect `main` (PRs required, CI must pass), if the org allows it
-- [ ] [Claude] Build images and push them to GitHub Container Registry → written (the `images` job in `ci.yml`: `ghcr.io/<org, lower case>/veloroute-api|frontend|importer`, tags = short commit and `latest`), runs only on pushes to `main`, so it is untested until the first merge; the org may have to allow packages to be created – check the job after merging
+- [x] [Claude] Build images and push them to GitHub Container Registry (the `images` job in `ci.yml`: `ghcr.io/tues-pbl-2026-2027/veloroute-api|frontend|importer`, tags = short commit and `latest`, on pushes to `main`). The first push of each new package was refused once (`denied`); rerunning the job fixed it. The packages are private
 
 ВОТ requirements (course document): every component in its own container with its own multi-stage Dockerfile and `.dockerignore`, official or verified images for the database and helper services, non-root (bonus); Compose with custom networks and a database volume; a local Kubernetes cluster with YAML manifests in the repository (Deployment / StatefulSet per component, ClusterIP inside, NodePort / LoadBalancer / Ingress outside, ConfigMap and Secret with nothing hardcoded, PV + PVC for the database); a pipeline that runs on push to `main`: build and test → images with unique tags to a registry → deploy to the cluster (rolling update). Defence: change something visible, push, watch the pipeline and pods, `kubectl logs`, delete the database pod and show the data is still there.
 
-- [ ] [Claude] Compose: custom networks; `frontend` as non-root
-- [ ] [ASK] `postgis/postgis` may not count as an official or verified image (alternative: own image `FROM postgres:16` with the PostGIS package)
-- [ ] [Claude] Install `kubectl` and `k3d` → manifests in `infra/k8s/` (PostGIS StatefulSet + PVC, MinIO + PVC, API with a `graph-fetch` init container, frontend, Ingress; ConfigMap, Secret created from the untracked `infra/.env`)
+- [x] [Claude] Compose: custom networks (`public`, `internal`); `frontend` as non-root (nginx listens on 8080 in the container)
+- [x] [ASK] Official or verified images → `chainguard/minio` had no Docker Hub badge, replaced by **RustFS** `rustfs/rustfs:1.0.7` (2026-12-22; service `storage`, `.env` keys `STORAGE_USER` / `STORAGE_PASSWORD`). `postgis/postgis` is Docker-Sponsored Open Source, `postgres` official, `amazon/aws-cli` a verified publisher
+- [x] [Claude] `kubectl` 1.35.5 and `k3d` 5.9.0 in `~/.local/bin`; manifests in `infra/k8s/` + `infra/kustomization.yaml` (PostGIS StatefulSet with PV + PVC, RustFS + PVC, API ×2 with a `graph-fetch` init container, frontend ×2, suspended importer CronJob, Ingress; ConfigMap, Secret created from the untracked `infra/.env`), `infra/k8s-up.sh`, `infra/k8s-deploy.sh`. Checked with locally built images: app on http://localhost:8081, a user survives deleting the `db-0` pod, rolling update with 287 of 287 requests answered, app and data back after `k3d cluster stop` / `start`. The importer job ran in the cluster (`create job --from=cronjob/importer`), and the stored graph survives deleting the storage pod
 - [ ] [YOU] Copy `infra/.env.example` to `infra/.env` (Claude gives the steps)
-- [ ] [Claude] Deploy job on a self-hosted runner: commit-SHA image tags, `kubectl rollout status`
+- [ ] [Claude] Deploy job on a self-hosted runner: commit-SHA image tags, `kubectl rollout status` → written (`deploy` in `ci.yml`, skipped until the repository variable `DEPLOY_ENABLED` is `true`); untested, including pulling the private images from ghcr.io
 - [ ] [YOU] Register the runner on this computer and require approval for outside contributors' workflows (the repo is public, so a fork's PR could otherwise run code on the laptop)
 - [ ] [YOU] Rehearse the defence demo
 - [ ] [ASK] Optional: weekly graph rebuild, Prometheus + Grafana, cloud VM with a domain and HTTPS
@@ -242,14 +242,23 @@ Use the Maven wrapper from the repo root (no global Maven needed; JDK 25+ requir
 Backend and Docker (from the repo root; secrets in `infra/.env`, copied from `infra/.env.example`):
 
 ```bash
-docker compose -f infra/docker-compose.yml up -d --build      # db, MinIO, graph-fetch, API on :8080 (API_PORT)
+docker compose -f infra/docker-compose.yml up -d --build      # db, storage, graph-fetch, API on :8080 (API_PORT)
 docker compose -f infra/docker-compose.yml up -d db           # only the database, for the API from the repo:
 java -jar backend/target/veloroute-backend.jar                # profile "local": infra/.env + data/graph.bin
-docker compose -f infra/docker-compose.yml --profile import run --rm graph-upload   # import in Docker → MinIO
+docker compose -f infra/docker-compose.yml --profile import run --rm graph-upload   # import in Docker → object storage
 docker compose -f infra/docker-compose.yml up -d --force-recreate graph-fetch api   # reload the new graph
 ```
 
 Web client (from `web/`, Node.js 22): `npm install`, `npm run dev` (http://localhost:5173, `/api` → `VELOROUTE_API`, default http://localhost:8080), `npm test`, `npm run build`. In Docker it is the `frontend` service on http://localhost:3000.
+
+Kubernetes (k3d; secrets from `infra/.env`; needs `data/graph.bin`):
+
+```bash
+infra/k8s-up.sh                  # create the cluster (once), the Secret, build the images, deploy → http://localhost:8081
+infra/k8s-deploy.sh local        # rebuild and roll out after a code change
+kubectl -n veloroute get pods    # also: logs deploy/api -c api · delete pod db-0
+k3d cluster delete veloroute     # removes the cluster and its database
+```
 
 CI: `.github/workflows/ci.yml` runs on every push and PR; results under the repo's Actions tab (or `https://api.github.com/repos/TUES-PBL-2026-2027/11B_11_Dimitar_Myashkov/actions/runs`).
 

@@ -1,0 +1,98 @@
+# REST API, stateless: two replicas, updated one new Pod at a time without downtime.
+apiVersion: v1
+kind: Service
+metadata:
+  name: api   # web/nginx.conf proxies /api to this name
+spec:
+  type: ClusterIP
+  selector:
+    app: api
+  ports:
+    - port: 8080
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: api
+spec:
+  replicas: 2
+  strategy:
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
+  selector:
+    matchLabels:
+      app: api
+  template:
+    metadata:
+      labels:
+        app: api
+    spec:
+      enableServiceLinks: false
+      imagePullSecrets:
+        - name: ghcr-pull
+      initContainers:
+        - name: wait-for-db
+          image: postgis/postgis:16-3.4
+          command: [sh, -c, 'until pg_isready -h db -U veloroute; do sleep 2; done']
+        # Copies graph.bin from object storage into the Pod; fills an empty bucket from the node's
+        # /seed (the repository's data/ folder, mounted when the cluster is created).
+        - name: graph-fetch
+          image: amazon/aws-cli:2.43.7
+          command: [/bin/sh, /scripts/graph-storage.sh, fetch]
+          envFrom:
+            - configMapRef: {name: veloroute-config}
+          env:
+            - name: AWS_ACCESS_KEY_ID
+              valueFrom: {secretKeyRef: {name: veloroute-secrets, key: STORAGE_USER}}
+            - name: AWS_SECRET_ACCESS_KEY
+              valueFrom: {secretKeyRef: {name: veloroute-secrets, key: STORAGE_PASSWORD}}
+          volumeMounts:
+            - {name: scripts, mountPath: /scripts, readOnly: true}
+            - {name: seed, mountPath: /seed, readOnly: true}
+            - {name: graph, mountPath: /graph}
+      containers:
+        - name: api
+          image: ghcr.io/tues-pbl-2026-2027/veloroute-api:latest
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 8080
+          envFrom:
+            - configMapRef: {name: veloroute-config}
+          env:
+            - name: VELOROUTE_DB_PASSWORD
+              valueFrom: {secretKeyRef: {name: veloroute-secrets, key: POSTGRES_PASSWORD}}
+            - name: VELOROUTE_JWT_SECRET
+              valueFrom: {secretKeyRef: {name: veloroute-secrets, key: VELOROUTE_JWT_SECRET}}
+          volumeMounts:
+            - {name: graph, mountPath: /data, readOnly: true}
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 10001
+            allowPrivilegeEscalation: false
+          # Keep serving while the cluster takes a stopping Pod out of the Service.
+          lifecycle:
+            preStop:
+              exec:
+                command: [sleep, "5"]
+          startupProbe:
+            httpGet: {path: /actuator/health/liveness, port: 8080}
+            periodSeconds: 3
+            failureThreshold: 60
+          # Ready only when the database answers and the road graph is in memory.
+          readinessProbe:
+            httpGet: {path: /actuator/health/readiness, port: 8080}
+            periodSeconds: 5
+          livenessProbe:
+            httpGet: {path: /actuator/health/liveness, port: 8080}
+            periodSeconds: 10
+          resources:
+            requests: {cpu: 250m, memory: 640Mi}
+            limits: {memory: 1Gi}
+      volumes:
+        - name: scripts
+          configMap: {name: graph-storage}
+        - name: seed
+          hostPath: {path: /seed, type: Directory}
+        - name: graph
+          emptyDir: {}

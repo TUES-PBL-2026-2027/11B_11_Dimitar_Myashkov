@@ -10,4 +10,8 @@ RUN npm run build
 FROM nginx:1.28-alpine
 COPY web/nginx.conf /etc/nginx/conf.d/default.conf
 COPY --from=build /web/dist /usr/share/nginx/html
-EXPOSE 80
+# Run as the image's "nginx" user (101) instead of root: the pid file moves to /tmp.
+RUN sed -i -e '/^user /d' -e 's#^pid .*#pid /tmp/nginx.pid;#' /etc/nginx/nginx.conf \
+    && chown -R 101:101 /var/cache/nginx
+USER 101
+EXPOSE 8080

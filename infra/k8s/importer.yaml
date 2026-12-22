@@ -1,0 +1,55 @@
+# Weekly import: builds graph.bin from the node's /seed (OSM extract + FABDEM tile) and stores it.
+# Suspended, because the files there only change by hand and an import needs over 1 GB of memory.
+# Run it once:  kubectl -n veloroute create job --from=cronjob/importer import-now
+# Then reload:  kubectl -n veloroute rollout restart deployment/api
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: importer
+spec:
+  schedule: "0 3 * * 0"
+  suspend: true
+  concurrencyPolicy: Forbid
+  jobTemplate:
+    spec:
+      backoffLimit: 1
+      template:
+        spec:
+          restartPolicy: Never
+          enableServiceLinks: false
+          imagePullSecrets:
+            - name: ghcr-pull
+          initContainers:
+            - name: import
+              image: ghcr.io/tues-pbl-2026-2027/veloroute-importer:latest
+              imagePullPolicy: IfNotPresent
+              volumeMounts:
+                - {name: seed, mountPath: /input, readOnly: true}
+                - {name: output, mountPath: /output}
+              securityContext:
+                runAsNonRoot: true
+                runAsUser: 10001
+              resources:
+                requests: {memory: 1Gi}
+                limits: {memory: 2Gi}
+          containers:
+            - name: upload
+              image: amazon/aws-cli:2.43.7
+              command: [/bin/sh, /scripts/graph-storage.sh, upload]
+              envFrom:
+                - configMapRef: {name: veloroute-config}
+              env:
+                - name: AWS_ACCESS_KEY_ID
+                  valueFrom: {secretKeyRef: {name: veloroute-secrets, key: STORAGE_USER}}
+                - name: AWS_SECRET_ACCESS_KEY
+                  valueFrom: {secretKeyRef: {name: veloroute-secrets, key: STORAGE_PASSWORD}}
+              volumeMounts:
+                - {name: scripts, mountPath: /scripts, readOnly: true}
+                - {name: output, mountPath: /output, readOnly: true}
+          volumes:
+            - name: scripts
+              configMap: {name: graph-storage}
+            - name: seed
+              hostPath: {path: /seed, type: Directory}
+            - name: output
+              emptyDir: {}

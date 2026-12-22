@@ -74,3 +74,22 @@ jobs:
               -t "$image:${GITHUB_SHA::7}" -t "$image:latest" .
             docker push --all-tags "$image"
           done
+
+  deploy:
+    name: Deploy to Kubernetes
+    needs: [images]
+    # Runs on the self-hosted runner next to the local k3d cluster. Off until the repository
+    # variable DEPLOY_ENABLED is "true" (without a runner the job would wait for one forever).
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.DEPLOY_ENABLED == 'true'
+    runs-on: self-hosted
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - uses: actions/checkout@v5
+      - name: Rolling update to this commit's images
+        env:
+          GHCR_USER: ${{ github.actor }}
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: infra/k8s-deploy.sh "${GITHUB_SHA::7}"

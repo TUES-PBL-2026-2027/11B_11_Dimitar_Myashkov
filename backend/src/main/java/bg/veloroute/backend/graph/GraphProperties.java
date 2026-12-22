@@ -11,7 +11,7 @@ import java.nio.file.Path;
  * Where the road graph is read from.
  *
  * @param path          the {@code graph.bin} file written by the importer. In Docker and Kubernetes an
- *                      init container copies it from object storage (MinIO / S3) into a shared volume first.
+ *                      init container copies it from object storage (RustFS / S3) into a shared volume first.
  * @param loadOnStartup read the file once the application has started (off in tests that use
  *                      hand-built graphs)
  */

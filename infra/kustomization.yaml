@@ -1,0 +1,18 @@
+# The whole system in Kubernetes. Used by infra/k8s-up.sh and infra/k8s-deploy.sh.
+# The Secret "veloroute-secrets" is not here: k8s-up.sh creates it from infra/.env.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: veloroute
+resources:
+  - k8s/namespace.yaml
+  - k8s/configmap.yaml
+  - k8s/db.yaml
+  - k8s/storage.yaml
+  - k8s/api.yaml
+  - k8s/frontend.yaml
+  - k8s/importer.yaml
+  - k8s/ingress.yaml
+configMapGenerator:
+  - name: graph-storage
+    files:
+      - graph-storage.sh
