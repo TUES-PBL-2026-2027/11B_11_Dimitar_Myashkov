@@ -103,7 +103,7 @@ The road network is **not** stored in the database: it is large, only changes on
 | Web client | React + TypeScript, Vite, MapLibre GL JS, Chart.js |
 | Mobile client | React Native (Expo) + MapLibre React Native |
 | Base map | OpenStreetMap vector tiles (OpenFreeMap) |
-| Infrastructure | Docker, Docker Compose, Kubernetes (k3d), MinIO / S3 |
+| Infrastructure | Docker, Docker Compose, Kubernetes (k3d), RustFS / S3 |
 | CI/CD | GitHub Actions, GitHub Container Registry |
 | Tests | JUnit 6, Mockito, Testcontainers |
 | Monitoring | Spring Boot Actuator, Micrometer, Prometheus, Grafana |
@@ -192,6 +192,18 @@ The API description (OpenAPI) is at `http://localhost:8080/swagger-ui.html`. The
 ```
 
 Every time the API loads a road graph it routes each preset through its waypoints (a loop ends where it starts) and stores the line, statistics and difficulty. A preset that cannot be routed is reported in the log and keeps its old version; a preset removed from the file stays in the database with its ratings until deleted by hand.
+
+### Kubernetes (local cluster)
+
+Needs Docker, [k3d](https://k3d.io), `kubectl`, `infra/.env` with your own passwords and `data/graph.bin`.
+
+```bash
+infra/k8s-up.sh               # cluster, Secret, images, deploy: http://localhost:8081
+infra/k8s-deploy.sh local     # after a code change: rebuild and roll out without downtime
+kubectl -n veloroute get pods
+```
+
+The manifests are in [`infra/k8s/`](infra/k8s): PostGIS as a StatefulSet on a PersistentVolume, RustFS object storage, two replicas each of the API and the web client, an Ingress, a ConfigMap, and a Secret that the script creates from `infra/.env` (it is never committed).
 
 ### Web client
 
