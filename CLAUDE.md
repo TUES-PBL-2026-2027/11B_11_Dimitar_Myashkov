@@ -6,7 +6,7 @@ Guidance for Claude Code when working in this repository.
 
 **VeloRoute** – a bicycle router for Sofia that never routes over stairs (`highway=steps`), bike-forbidden ways or user-reported obstacles, plus a catalogue of preset leisure routes rated by difficulty. School PBL project (TUES, 11th grade) graded across four subjects: РС (software dev), ООП (OOP), БД (databases), ВОТ (virtualization/cloud). The design source of truth is the project idea document (`docs/`, Bulgarian) and the README.
 
-**Current stage: 7 – CI/CD and cloud** (stages 3–6 wait for Dimitar's review of their provisional choices; the rest of stage 7 waits for the Kubernetes / cloud provider decision) (see the Work plan below). `core/`, `importer/`, `backend/` and `web/` exist and are tested; the mobile client does not exist yet. When adding code, follow the structure below rather than inventing a new one.
+**Current stage: 7 – CI/CD and Kubernetes.** Stages 2–6 are built and their provisional choices were approved by Dimitar on 2026-12-22; what is still open in them is marked in the Work plan below. `core/`, `importer/`, `backend/` and `web/` exist and are tested; the mobile client does not exist yet. When adding code, follow the structure below rather than inventing a new one. Next deadline: the business logic and database phase, due Monday 2026-12-28.
 
 ## Working agreement (read first)
 
@@ -101,11 +101,11 @@ Coefficients are initial values to be calibrated; keep them in configuration or 
 
 ## Infrastructure order
 
-Docker Compose on one cloud VM comes **first**. k3s, HPA autoscaling and Terraform are later and optional. Don't add Kubernetes before Compose works. Containers: `frontend` (nginx + React build), `api`, `importer` (weekly CronJob), `db` (PostGIS with a volume), `minio`, `prometheus`, `grafana`. Use Compose profiles so db / storage / monitoring can run separately. CI: GitHub Actions runs tests → builds images → pushes to GHCR → deploys.
+Docker Compose is the local development environment; the graded deployment is a **local Kubernetes cluster (k3d)** with automatic deploy from CI (ВОТ requirements, decided 2026-12-22). A cloud VM, domain, HPA autoscaling and Terraform are optional. Containers: `frontend` (nginx + React build), `api`, `importer` (weekly CronJob), `db` (PostGIS with a volume), `minio`, `prometheus`, `grafana`. Use Compose profiles so db / storage / monitoring can run separately. CI: GitHub Actions runs tests → builds images → pushes to GHCR → deploys.
 
 ## Priorities when scope is tight
 
-Must-have: A→B without stairs, bike profiles, route stats + elevation profile, preset routes with difficulty. Important: accounts, saved routes, ratings, obstacle reports, GPX, moderator panel. Nice-to-have, and the first to drop: mobile GPS navigation, Kubernetes.
+Must-have: A→B without stairs, bike profiles, route stats + elevation profile, preset routes with difficulty. Important: accounts, saved routes, ratings, obstacle reports, GPX, moderator panel. Must-have for ВОТ: Docker, Kubernetes, CI/CD (see stage 7). Nice-to-have, and the first to drop: mobile GPS navigation, cloud hosting.
 
 ## Work plan
 
@@ -144,13 +144,13 @@ Markers: `[Claude]` Claude does it · `[YOU]` Dimitar must do it (Claude gives i
 - **Done when:** routes for your test trips avoid stairs, look sensible, and take well under 1 s each
 
 ### Stage 3 – Backend and database (branch `feature/backend`)
-- [ ] [ASK] Exact Spring Boot 4.x version; API docs with springdoc-openapi or not → **provisional, awaiting Dimitar:** Spring Boot 4.2.0 (4.0 loses OSS support on 31 Dec 2026), springdoc-openapi 3.2.1 (`/swagger-ui.html`); JWT via Spring Security's resource server (Nimbus, HS256), no extra JWT library
+- [ ] [ASK] Exact Spring Boot 4.x version; API docs with springdoc-openapi or not → **approved 2026-12-22:** Spring Boot 4.2.0 (4.0 loses OSS support on 31 Dec 2026), springdoc-openapi 3.2.1 (`/swagger-ui.html`); JWT via Spring Security's resource server (Nimbus, HS256), no extra JWT library
 - [x] [Claude] `backend/` module: Spring Boot app, Actuator (liveness/readiness probes), config profiles (`local` reads `infra/.env`, `prod` takes everything from the environment)
 - [x] [Claude] `infra/docker-compose.yml` with `db` (PostGIS 16) and `minio`, plus `infra/.env.example`
-- [ ] [ASK] MinIO no longer publishes free Docker images (Docker Hub and Quay copies gone since late 2025) → **provisional:** Chainguard's free `chainguard/minio:latest` (only `latest` is free, no health check possible); storage scripts use the AWS CLI so any S3-compatible server works. Alternatives: SeaweedFS, Garage, RustFS
+- [ ] [ASK] MinIO no longer publishes free Docker images (Docker Hub and Quay copies gone since late 2025) → **approved 2026-12-22:** Chainguard's free `chainguard/minio:latest` (only `latest` is free, no health check possible); storage scripts use the AWS CLI so any S3-compatible server works. Alternatives: SeaweedFS, Garage, RustFS
 - [ ] [YOU] Copy `infra/.env.example` to `infra/.env` and choose the local passwords
 - [x] [ASK] E/R model and schema → `docs/database.md` + `docs/schema.sql` (refined from the idea PDF: waypoints table, difficulty inputs, saved trips, integrity rules; checked on PostGIS 16)
-- [ ] [Claude] Flyway `V1__init.sql` from `docs/schema.sql` (show any difference from it before applying)
+- [x] [Claude] Flyway `V1__init.sql` from `docs/schema.sql` (same SQL, only comments differ)
 - [x] [Claude] Load `graph.bin` at startup (file locally; in Docker a `graph-fetch` step copies it from MinIO into a volume first – an init container in Kubernetes); readiness check waits for the graph and the per-profile networks (≈ 10 s)
 - [x] [Claude] `RouteService`, `GET /api/route`, `GET /api/route/gpx`; "no route" response suggests allowing pushing; points outside the map → 422
 - [x] [Claude] `GET /api/trip` (A→B with target km, round trip via a stop, loop; hilliness) returning up to 3 alternatives
@@ -160,33 +160,34 @@ Markers: `[Claude]` Claude does it · `[YOU]` Dimitar must do it (Claude gives i
 - [x] [Claude] Dockerfiles for `api` and `importer`; add both to Compose (importer + `graph-upload` under the `import` profile). Checked: `docker compose up` → real Sofia routes in 0.17–0.6 s, trips 1–1.8 s
 - **Done when:** `docker compose up` starts db, MinIO and API, and `curl` returns a route as GeoJSON
 
-- [ ] [YOU] Review the `feature/backend` branch and the provisional choices above; Claude merges it into `main` once approved
+- [x] [YOU] Review the `feature/backend` branch and the provisional choices above; Claude merges it into `main` once approved (merged with stages 4–7 in one PR from `feature/cloud`)
 
 ### Stage 4 – Web client (branch `feature/web`)
-- [ ] [ASK] UI language (Bulgarian, English, or both) and address search provider (Nominatim with its 1 request/s limit vs. Photon) → **provisional, awaiting Dimitar:** both languages (all texts in `web/src/i18n.ts`, Bulgarian default, switch in the header); no address search yet (Photon recommended: made for search-as-you-type, Nominatim's policy forbids it)
+- [ ] [ASK] UI language (Bulgarian, English, or both) and address search provider (Nominatim with its 1 request/s limit vs. Photon) → **approved 2026-12-22:** both languages (all texts in `web/src/i18n.ts`, Bulgarian default, switch in the header); no address search yet (Photon recommended: made for search-as-you-type, Nominatim's policy forbids it)
 - [ ] [ASK] Shown riding time assumes 15 km/h (`web/src/format.ts`); the idea document lists "expected time" but no speed
 - [x] [Claude] `web/`: Vite 8 + React 19 + TypeScript 7, typed API client, Vitest unit tests (7)
 - [x] [Claude] MapLibre map with OpenFreeMap tiles and OSM / FABDEM / Copernicus attribution
 - [ ] [Claude] Pick A and B by click or address search; profile selector; strict-mode toggle → click, drag and swap done; address search waits for the provider decision
 - [x] [Claude] Draw the route; stats panel; elevation chart (Chart.js); GPX download
 - [x] [Claude] Trip mode: target km, optional stop, hilliness; show the alternatives side by side (list on the left, the chosen one highlighted on the map, the others faint; GPX of the chosen trip). Checked: 12 km loop → 12.50 / 12.61 / 12.34 km; 6 km home → stop → home → 6.00 / 6.09 / 5.84 km
-- [x] [Claude] Sign up / login screens, saved routes ("Запазени" tab: list, show on the map, GPX, delete, open an A→B route again in the planner; save under every route and ride; an expired or refused token signs out with a note). The JWT is kept in `localStorage` until it expires → **provisional, awaiting Dimitar** (simple and fine for bearer tokens with no CSRF risk, but readable by any script injected into the page; the alternative is an httpOnly cookie, which changes the auth endpoints). Fixed on the way: the Vite and nginx proxies now pass the browser's `Host` on, otherwise Spring took every POST for a cross-origin request (403) and wrote internal addresses into `Location` headers
+- [x] [Claude] Sign up / login screens, saved routes ("Запазени" tab: list, show on the map, GPX, delete, open an A→B route again in the planner; save under every route and ride; an expired or refused token signs out with a note). The JWT is kept in `localStorage` until it expires → **approved 2026-12-22** (simple and fine for bearer tokens with no CSRF risk, but readable by any script injected into the page; the alternative is an httpOnly cookie, which changes the auth endpoints). Fixed on the way: the Vite and nginx proxies now pass the browser's `Host` on, otherwise Spring took every POST for a cross-origin request (403) and wrote internal addresses into `Location` headers
 - [x] [Claude] `frontend` Dockerfile (nginx) and Compose service (`/api` proxied to the API, so one origin; port `WEB_PORT`, default 3000). Checked in Brave against the Docker stack
 - [ ] [YOU] Use it on a computer and on your phone's browser; send UX feedback
 - **Done when:** the whole A→B flow works in the browser against the Docker Compose backend
 
 ### Stage 5 – Preset routes (branch `feature/presets`)
+- [x] [Claude] 7 sample presets in `presets.json`, each described as a sample (5 easy, 1 medium, 1 hard), to be replaced by real ones
 - [ ] [YOU] Choose 8–15 real routes (e.g. Южен парк – Борисова градина, Витоша – Бояна) and send their waypoints or GPX files from rides you did
-- [x] [Claude] Import presets: route through the waypoints, compute stats and difficulty, store in `preset_routes` → **provisional, awaiting Dimitar:** presets are waypoints in `backend/src/main/resources/presets.json` (`"lat,lon"` strings, name, area, description, profile; empty until Dimitar's routes arrive); the API re-routes and upserts them by name every time it loads a graph (`PresetSync`, `Router.routeVia`, PostgreSQL advisory lock so one replica writes); routed with pushing allowed (≤ 50 m, also checked across waypoints); presets removed from the file are logged, not deleted (their ratings are users' data). Checked with 4 sample routes on the real graph (scratchpad only, not committed): stored in 1.5 s
+- [x] [Claude] Import presets: route through the waypoints, compute stats and difficulty, store in `preset_routes` → **approved 2026-12-22:** presets are waypoints in `backend/src/main/resources/presets.json` (`"lat,lon"` strings, name, area, description, profile; empty until Dimitar's routes arrive); the API re-routes and upserts them by name every time it loads a graph (`PresetSync`, `Router.routeVia`, PostgreSQL advisory lock so one replica writes); routed with pushing allowed (≤ 50 m, also checked across waypoints); presets removed from the file are logged, not deleted (their ratings are users' data). Checked with 4 sample routes on the real graph (scratchpad only, not committed): stored in 1.5 s
 - [x] [Claude] `GET /api/presets` with difficulty / length / "near me" (PostGIS `ST_DWithin` on `start_location::geography`) filters; detail endpoint (`GET /api/presets/{id}`: the same GeoJSON as `/api/route` plus `properties.preset`, routed again in memory for the elevation profile, cached per graph; 0.2 s first, 0.05 s after)
-- [x] [Claude] Ratings and comments API; catalogue and detail pages in the web client ("Каталог" tab: filters, start points on the map, detail with stats, elevation, GPX, ratings) → **provisional:** `PUT | DELETE /api/presets/{id}/rating` (one rating per user, rating again replaces it, as the table's key allows) and `GET /api/presets/{id}/ratings`, instead of the README's planned `POST /api/presets/{id}/ratings`
+- [x] [Claude] Ratings and comments API; catalogue and detail pages in the web client ("Каталог" tab: filters, start points on the map, detail with stats, elevation, GPX, ratings) → **approved 2026-12-22:** `PUT | DELETE /api/presets/{id}/rating` (one rating per user, rating again replaces it, as the table's key allows) and `GET /api/presets/{id}/ratings`, instead of the README's planned `POST /api/presets/{id}/ratings`
 - [ ] [YOU] Rate how hard each preset felt to you (easy / medium / hard)
 - [ ] [ASK] Calibrated difficulty weights proposed by Claude from your ratings
 - **Done when:** the catalogue shows all presets with difficulty that matches your judgement
 
 ### Stage 6 – Obstacles and moderation (branch `feature/obstacles`)
-- [ ] [ASK] How many confirmations activate or resolve an obstacle; whether a moderator's approval is enough on its own → **provisional, awaiting Dimitar:** 2 "still there" votes make a report ACTIVE; 2 "gone" votes that outnumber "still there" make it RESOLVED; a moderator's decision is enough on its own and always wins (role checked in the database, not only in the token); the reporter cannot vote on their own report; all numbers in `ObstacleProperties` (`veloroute.obstacles.*`)
-- [ ] [Claude] Report endpoint with optional photo upload to MinIO (size and type checks, strip GPS metadata from photos) → reports without photos done (`POST /api/obstacles`); **photo upload waits for Dimitar:** it needs an S3 client dependency (AWS SDK v2 or the MinIO Java client) – not added without approval
+- [ ] [ASK] How many confirmations activate or resolve an obstacle; whether a moderator's approval is enough on its own → **approved 2026-12-22:** 2 "still there" votes make a report ACTIVE; 2 "gone" votes that outnumber "still there" make it RESOLVED; a moderator's decision is enough on its own and always wins (role checked in the database, not only in the token); the reporter cannot vote on their own report; all numbers in `ObstacleProperties` (`veloroute.obstacles.*`)
+- [ ] [Claude] Report endpoint with optional photo upload to MinIO (size and type checks, strip GPS metadata from photos) → reports without photos done (`POST /api/obstacles`); **photo upload postponed** (Dimitar, 2026-12-22): it needs an S3 client dependency (AWS SDK v2 or the MinIO Java client)
 - [x] [Claude] Confirm endpoint, status changes, rate limiting against spam (`POST /api/obstacles/{id}/confirm`, one vote per user that can be changed; `PATCH /api/obstacles/{id}` for moderators, `GET /api/obstacles/queue`; at most 5 reports per user per hour → 429)
 - [x] [Claude] Router loads ACTIVE obstacles near the requested route and avoids them (`ActiveObstacles`: box around the points + 2 km, + half the target length for trips; `RoutingProfile.avoiding`). Checked on the real graph: НДК → Орлов мост 2139 m → 2638 m once an obstacle on the way became ACTIVE
 - [x] [Claude] Map layer with obstacles; report form; moderator panel (red = ACTIVE, amber = PENDING; card with votes; "Модерация" link in the account bar for moderators: show on the map, approve, reject). Checked in the browser on desktop and phone width
@@ -197,18 +198,18 @@ Markers: `[Claude]` Claude does it · `[YOU]` Dimitar must do it (Claude gives i
 - [x] [Claude] GitHub Actions: build and test on every push and PR (`.github/workflows/ci.yml`: `./mvnw -B verify` with Testcontainers in the runner's Docker, web `npm ci`/test/build; first run on `feature/cloud` green, Java 69 s, web 16 s; the repo is public, so Actions minutes are free)
 - [ ] [YOU] Ask your teacher or org admin to protect `main` (PRs required, CI must pass), if the org allows it
 - [ ] [Claude] Build images and push them to GitHub Container Registry → written (the `images` job in `ci.yml`: `ghcr.io/<org, lower case>/veloroute-api|frontend|importer`, tags = short commit and `latest`), runs only on pushes to `main`, so it is untested until the first merge; the org may have to allow packages to be created – check the job after merging
-- [ ] [YOU] Verify the GitHub Student Developer Pack; claim the free domain (Name.com or Namecheap) with WHOIS privacy on
-- [ ] [ASK] Domain name, cloud provider and server size (recommended: DigitalOcean, 4 GB, Frankfurt)
-- [ ] [YOU] Activate the DigitalOcean credit, create the server with your SSH key, send Claude the IP
-- [ ] [YOU] Point the domain's DNS A records at the server
-- [ ] [Claude] Server setup script: Docker, firewall, Caddy with automatic HTTPS, production Compose file
-- [ ] [YOU] Put production secrets in `.env` on the server and in the GitHub repo secrets (Claude lists which)
-- [ ] [ASK] Where `graph.bin` lives in production (MinIO on the server vs. DigitalOcean Spaces, about $5/month)
-- [ ] [Claude] Weekly GitHub Actions job: build the graph and upload it; API reloads it
-- [ ] [Claude] Deploy workflow over SSH; nightly PostgreSQL backup
-- [ ] [Claude] Prometheus + Grafana dashboards (route time, errors, memory), Grafana behind a login
-- [ ] [ASK] Optional: k3s, autoscaling, Terraform – only if time allows
-- **Done when:** a push to `main` is tested and deployed automatically, and the site works over HTTPS on your domain
+
+ВОТ requirements (course document): every component in its own container with its own multi-stage Dockerfile and `.dockerignore`, official or verified images for the database and helper services, non-root (bonus); Compose with custom networks and a database volume; a local Kubernetes cluster with YAML manifests in the repository (Deployment / StatefulSet per component, ClusterIP inside, NodePort / LoadBalancer / Ingress outside, ConfigMap and Secret with nothing hardcoded, PV + PVC for the database); a pipeline that runs on push to `main`: build and test → images with unique tags to a registry → deploy to the cluster (rolling update). Defence: change something visible, push, watch the pipeline and pods, `kubectl logs`, delete the database pod and show the data is still there.
+
+- [ ] [Claude] Compose: custom networks; `frontend` as non-root
+- [ ] [ASK] `postgis/postgis` may not count as an official or verified image (alternative: own image `FROM postgres:16` with the PostGIS package)
+- [ ] [Claude] Install `kubectl` and `k3d` → manifests in `infra/k8s/` (PostGIS StatefulSet + PVC, MinIO + PVC, API with a `graph-fetch` init container, frontend, Ingress; ConfigMap, Secret created from the untracked `infra/.env`)
+- [ ] [YOU] Copy `infra/.env.example` to `infra/.env` (Claude gives the steps)
+- [ ] [Claude] Deploy job on a self-hosted runner: commit-SHA image tags, `kubectl rollout status`
+- [ ] [YOU] Register the runner on this computer and require approval for outside contributors' workflows (the repo is public, so a fork's PR could otherwise run code on the laptop)
+- [ ] [YOU] Rehearse the defence demo
+- [ ] [ASK] Optional: weekly graph rebuild, Prometheus + Grafana, cloud VM with a domain and HTTPS
+- **Done when:** a push to `main` is tested and deployed to the local cluster automatically, and data survives deleting the database pod
 
 ### Stage 8 – Mobile app (branch `feature/mobile`)
 - [ ] [ASK] How to share TypeScript code with `web/` (npm workspaces or a shared folder)

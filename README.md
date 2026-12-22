@@ -6,7 +6,7 @@ VeloRoute finds a route from A to B in Sofia that uses the paths between apartme
 
 > School project for РС, ООП, БД and ВОТ · class 11 B, No. 11 · TUES at TU – Sofia · Dimitar Myashkov
 >
-> **Status:** stage 2 – the routing core (`core/`) is written and tested; the importer, API and clients are next.
+> **Status:** the routing core, importer, REST API, database, web client, preset catalogue and obstacle reports work and are tested; CI builds on every push. Next: deployment to a local Kubernetes cluster, then the mobile app.
 
 ---
 
@@ -103,7 +103,7 @@ The road network is **not** stored in the database: it is large, only changes on
 | Web client | React + TypeScript, Vite, MapLibre GL JS, Chart.js |
 | Mobile client | React Native (Expo) + MapLibre React Native |
 | Base map | OpenStreetMap vector tiles (OpenFreeMap) |
-| Infrastructure | Docker, Docker Compose, k3s, MinIO / S3 |
+| Infrastructure | Docker, Docker Compose, Kubernetes (k3d), MinIO / S3 |
 | CI/CD | GitHub Actions, GitHub Container Registry |
 | Tests | JUnit 6, Mockito, Testcontainers |
 | Monitoring | Spring Boot Actuator, Micrometer, Prometheus, Grafana |
@@ -184,7 +184,7 @@ docker compose -f infra/docker-compose.yml up -d --force-recreate graph-fetch ap
 
 The API description (OpenAPI) is at `http://localhost:8080/swagger-ui.html`. The API is ready (`/actuator/health/readiness`) once the road graph is in memory, about 10 s after start.
 
-**Preset routes** are written by hand as waypoints in [`backend/src/main/resources/presets.json`](backend/src/main/resources/presets.json) (another file: `VELOROUTE_PRESETS_SOURCE=file:/path/presets.json`):
+**Preset routes** (the ones shipped now are samples) are written by hand as waypoints in [`backend/src/main/resources/presets.json`](backend/src/main/resources/presets.json) (another file: `VELOROUTE_PRESETS_SOURCE=file:/path/presets.json`):
 
 ```json
 {"name": "Южен парк – Борисова градина", "area": "Център", "profile": "city",
@@ -236,7 +236,7 @@ Click the map for the start and the end; the route, its statistics, the elevatio
   - [x] OSM + elevation importer for Sofia, routing from the console
   - [x] better elevation data (FABDEM) and smoothing
   - [x] trips of a chosen length; stairs check; first real test trips
-- [ ] 3. **REST API, PostgreSQL schema, Docker Compose** ← *now*
+- [x] 3. **REST API, PostgreSQL schema, Docker Compose**
   - [x] E/R model and schema ([docs/database.md](docs/database.md))
   - [x] Spring Boot API: routes, GPX, trips, sign-up and sign-in (JWT)
   - [x] Docker Compose: database, object storage, API, importer
@@ -252,7 +252,7 @@ Click the map for the start and the end; the route, its statistics, the elevatio
   - [x] reports, votes, moderation; routes and trips go around confirmed obstacles
   - [x] obstacle layer, report form and moderator queue in the web client
   - [ ] photos with reports
-- [ ] 7. CI/CD and cloud (VM with Docker Compose), then k3s and monitoring
+- [ ] 7. CI/CD and a local Kubernetes cluster (k3d), then monitoring ← *now*
 - [ ] 8. Mobile app, then GPS navigation
 
 ## Subjects covered
@@ -262,7 +262,7 @@ Click the map for the start and the end; the route, its statistics, the elevatio
 | **РС** (software development) | Requirements, architecture, REST API, web and mobile clients, tests, Git workflow, documentation |
 | **ООП** (OOP) | Graph and router in Java: interfaces (`RoutingProfile`, `PathFinder`), polymorphism, encapsulation, enums, Strategy and Builder patterns, SOLID |
 | **БД** (databases) | Normalized schema, 1:N and M:N relations, PostGIS and spatial indexes, Flyway migrations |
-| **ВОТ** (virtualization and cloud) | Docker, Docker Compose, k3s, CronJob, object storage, CI/CD, cloud deployment, scaling, monitoring |
+| **ВОТ** (virtualization and cloud) | Docker, Docker Compose, Kubernetes, object storage, CI/CD |
 
 ## Data attribution
 
